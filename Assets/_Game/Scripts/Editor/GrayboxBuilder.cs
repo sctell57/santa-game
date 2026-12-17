@@ -2,11 +2,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using EvilSanta.Gameplay;
+using EvilSanta.Level;
 using EvilSanta.Player;
-using EvilSanta.UI;
 using Unity.Cinemachine;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -14,89 +13,46 @@ using UnityEngine.Rendering.Universal;
 namespace EvilSanta.EditorTools
 {
     /// <summary>
-    /// One click builds everything Week 1 needs: palette materials, physics materials,
-    /// the Elf and Present prefabs, the post-processing profile and the graybox village
-    /// scene (ground, 3 cabins, sleigh, ramps, ice, trees, presents, camera, lighting).
-    /// Safe to run again: assets are updated in place and the scene is rebuilt.
-    /// Your ElfTuning and Volume profile are kept if they already exist.
+    /// Shared graybox kit: palette materials, physics materials, the 0.55 m Elf and Present
+    /// prefabs, the indoor-night lighting and Volume profile, the follow camera and block helpers.
+    /// Each level lives in its own partial file (GrayboxBuilder.ElfJail.cs) with its own menu item.
+    /// Safe to run again: assets are updated in place and the level scene is rebuilt.
     /// </summary>
-    public static class GrayboxBuilder
+    public static partial class GrayboxBuilder
     {
         const string Root = "Assets/_Game";
-        const string ScenePath = Root + "/Scenes/Level_Village_Graybox.unity";
         const string MatDir = Root + "/Art/Materials";
         const string PhysDir = Root + "/Settings/Physics";
         const string PrefabDir = Root + "/Prefabs";
 
-        // Palette from the Art Style Guide.
-        static readonly Color Snow = Hex("#F4F7FB");
-        static readonly Color SnowShadow = Hex("#B9CCE8");
-        static readonly Color Pine = Hex("#3F8F6B");
-        static readonly Color Gingerbread = Hex("#C9814A");
-        static readonly Color CandyRed = Hex("#E8434B");
-        static readonly Color WarmLight = Hex("#FFC46B");
+        // Palette from the Art Style Guide (creepy night version, 2026-12-17).
+        static readonly Color NightSky = Hex("#141A33");
+        static readonly Color Moonlight = Hex("#8FA6E0");
+        static readonly Color RoomShadow = Hex("#1C1A24");
+        static readonly Color Wallpaper = Hex("#5B4B5A");
+        static readonly Color OldWood = Hex("#5A3B2A");
+        static readonly Color DustCream = Hex("#B8A88C");
+        static readonly Color TiredPine = Hex("#2E5246");
+        static readonly Color FadedRed = Hex("#8A3A3A");
+        static readonly Color Candlelight = Hex("#FFB45A");
+        static readonly Color PresentRed = Hex("#E8434B");
+        static readonly Color PresentGold = Hex("#FFB51F");
         static readonly Color ElfTeal = Hex("#18C7B8");
+        static readonly Color Coal = Hex("#24212B");
+        static readonly Color BloodVelvet = Hex("#6E1424");
         static readonly Color Ink = Hex("#1E2235");
-        static readonly Color Paper = Hex("#FFF6E6");
-        static readonly Color Gold = Hex("#FFB51F");
-        static readonly Color Ice = Hex("#BFE6F7");
+        static readonly Color Paper = Hex("#F2E6CF");
 
         class Mats
         {
-            public Material Snow, SnowShadow, Pine, Gingerbread, CandyRed, Window, ElfTeal, Ink, Paper, Gold, Ice;
+            public Material RoomShadow, Wallpaper, OldWood, DarkWood, DustCream, TiredPine, FadedRed, Candle,
+                PresentRed, PresentGold, GoldGlint, ElfTeal, ElfTealGlow, Ink, Paper, Coal, BloodVelvet, Iron,
+                NightSky, Moon, PrisonerCloth;
         }
 
         class Phys
         {
             public PhysicsMaterial Elf, Ice, Prop;
-        }
-
-        [MenuItem("Evil Santa/2. Build Graybox Level", priority = 10)]
-        public static void Build()
-        {
-            if (File.Exists(ScenePath) &&
-                !EditorUtility.DisplayDialog("Rebuild graybox level?",
-                    "This replaces Level_Village_Graybox and the Elf/Present prefabs. Your ElfTuning and Volume profile are kept.",
-                    "Rebuild", "Cancel"))
-                return;
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-
-            EnsureFolders();
-            StyleGuideRenderSettings.Apply();
-
-            Mats mats = CreateMaterials();
-            Phys phys = CreatePhysicsMaterials();
-            ElfTuning tuning = LoadOrCreate<ElfTuning>(Root + "/Settings/ElfTuning.asset");
-            VolumeProfile profile = LoadOrCreateVolumeProfile(Root + "/Settings/VP_Global_Day.asset");
-            GameObject elfPrefab = CreateElfPrefab(mats, phys, tuning);
-            GameObject[] presents =
-            {
-                CreatePresentPrefab("Present_Small", 0.45f, 2f, mats.CandyRed, mats.Gold, phys),
-                CreatePresentPrefab("Present_Medium", 0.7f, 5f, mats.Gold, mats.CandyRed, phys),
-                CreatePresentPrefab("Present_Big", 1.1f, 12f, mats.Paper, mats.CandyRed, phys),
-            };
-
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            SetupLighting();
-            BuildVillage(mats, phys);
-            PlacePresents(presents);
-
-            Vector3 spawn = new Vector3(0f, 0.05f, -4f);
-            var elf = (GameObject)PrefabUtility.InstantiatePrefab(elfPrefab);
-            elf.transform.SetPositionAndRotation(spawn, Quaternion.identity);
-
-            SetupCamera(elf);
-
-            var volume = new GameObject("Global Volume").AddComponent<Volume>();
-            volume.isGlobal = true;
-            volume.sharedProfile = profile;
-
-            new GameObject("Controls Hint").AddComponent<ControlsHint>();
-
-            EditorSceneManager.SaveScene(scene, ScenePath);
-            AddSceneToBuild(ScenePath);
-            AssetDatabase.SaveAssets();
-            Debug.Log("[Evil Santa] Graybox village built. Press Play. Tune feel in Assets/_Game/Settings/ElfTuning (Play Mode edits are kept).");
         }
 
         // ---------------------------------------------------------------- assets
@@ -120,20 +76,30 @@ namespace EvilSanta.EditorTools
 
         static Mats CreateMaterials() => new Mats
         {
-            Snow = Mat("M_Snow", Snow, 0.1f),
-            SnowShadow = Mat("M_SnowShadow", SnowShadow, 0.1f),
-            Pine = Mat("M_Pine", Pine, 0.1f),
-            Gingerbread = Mat("M_Gingerbread", Gingerbread, 0.2f),
-            CandyRed = Mat("M_CandyRed", CandyRed, 0.35f),
-            Window = Mat("M_WarmLight_Emissive", WarmLight, 0.2f, emission: WarmLight * 2.5f),
+            RoomShadow = Mat("M_RoomShadow", RoomShadow, 0.05f),
+            Wallpaper = Mat("M_FadedWallpaper", Wallpaper, 0.1f),
+            OldWood = Mat("M_OldWood", OldWood, 0.25f),
+            DarkWood = Mat("M_DarkWood", OldWood * 0.6f, 0.3f),
+            DustCream = Mat("M_DustCream", DustCream, 0.1f),
+            TiredPine = Mat("M_TiredPine", TiredPine, 0.1f),
+            FadedRed = Mat("M_FadedRed", FadedRed, 0.2f),
+            Candle = Mat("M_Candlelight_Emissive", Candlelight, 0.2f, emission: Candlelight * 3f),
+            PresentRed = Mat("M_PresentRed", PresentRed, 0.35f),
+            PresentGold = Mat("M_PresentGold", PresentGold, 0.45f),
+            GoldGlint = Mat("M_GoldGlint_Emissive", PresentGold, 0.7f, emission: PresentGold * 1.6f),
             ElfTeal = Mat("M_ElfTeal", ElfTeal, 0.3f),
+            ElfTealGlow = Mat("M_ElfTeal_Emissive", ElfTeal, 0.3f, emission: ElfTeal * 2f),
             Ink = Mat("M_Ink", Ink, 0.4f),
-            Paper = Mat("M_Paper", Paper, 0.2f),
-            Gold = Mat("M_Gold", Gold, 0.45f),
-            Ice = Mat("M_Ice", Ice, 0.92f),
+            Paper = Mat("M_Paper", Paper, 0.1f),
+            Coal = Mat("M_Coal", Coal, 0.3f),
+            BloodVelvet = Mat("M_BloodVelvet", BloodVelvet, 0.25f),
+            Iron = Mat("M_Iron", Hex("#3A3640"), 0.55f, metallic: 0.6f),
+            NightSky = Mat("M_NightSky_Emissive", NightSky, 0f, emission: NightSky * 1.5f),
+            Moon = Mat("M_Moon_Emissive", Moonlight, 0f, emission: Moonlight * 2f),
+            PrisonerCloth = Mat("M_PrisonerCloth", Hex("#4A4F4C"), 0.1f),
         };
 
-        static Material Mat(string name, Color color, float smoothness, Color? emission = null)
+        static Material Mat(string name, Color color, float smoothness, Color? emission = null, float metallic = 0f)
         {
             string path = $"{MatDir}/{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -143,8 +109,10 @@ namespace EvilSanta.EditorTools
                 m = new Material(lit);
                 AssetDatabase.CreateAsset(m, path);
             }
+            color.a = 1f;
             m.SetColor("_BaseColor", color);
             m.SetFloat("_Smoothness", smoothness);
+            m.SetFloat("_Metallic", metallic);
             if (emission.HasValue)
             {
                 m.EnableKeyword("_EMISSION");
@@ -189,7 +157,28 @@ namespace EvilSanta.EditorTools
             return created;
         }
 
-        static VolumeProfile LoadOrCreateVolumeProfile(string path)
+        /// <summary>
+        /// Keeps your tuned ElfTuning, except once: if it still has the Week 1 numbers for the
+        /// 1.1 m elf (jump above 1 m), it's reset to the 0.55 m defaults.
+        /// </summary>
+        static ElfTuning LoadTuning()
+        {
+            ElfTuning tuning = LoadOrCreate<ElfTuning>(Root + "/Settings/ElfTuning.asset");
+            if (tuning.jumpHeight > 1f)
+            {
+                string keepName = tuning.name;
+                var fresh = ScriptableObject.CreateInstance<ElfTuning>();
+                EditorUtility.CopySerialized(fresh, tuning);
+                Object.DestroyImmediate(fresh);
+                tuning.name = keepName;
+                EditorUtility.SetDirty(tuning);
+                Debug.Log("[Evil Santa] ElfTuning still had the 1.1 m elf numbers, so it was reset for the 0.55 m elf.");
+            }
+            return tuning;
+        }
+
+        /// <summary>Global Volume values from the Art Style Guide, indoor night.</summary>
+        static VolumeProfile LoadOrCreateNightVolumeProfile(string path)
         {
             var existing = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
             if (existing != null) return existing;
@@ -197,30 +186,33 @@ namespace EvilSanta.EditorTools
             var p = ScriptableObject.CreateInstance<VolumeProfile>();
             AssetDatabase.CreateAsset(p, path);
 
-            // Values from the Art Style Guide, "Global Volume (post-processing)".
             var tonemap = p.Add<Tonemapping>();
             tonemap.mode.Override(TonemappingMode.Neutral);
 
             var color = p.Add<ColorAdjustments>();
-            color.postExposure.Override(0.2f);
-            color.contrast.Override(10f);
-            color.saturation.Override(15f);
+            color.postExposure.Override(-0.2f);
+            color.contrast.Override(20f);
+            color.saturation.Override(-15f);
 
             var wb = p.Add<WhiteBalance>();
-            wb.temperature.Override(8f);
+            wb.temperature.Override(-10f);
 
             var bloom = p.Add<Bloom>();
-            bloom.threshold.Override(1f);
-            bloom.intensity.Override(0.5f);
-            bloom.scatter.Override(0.65f);
+            bloom.threshold.Override(0.9f);
+            bloom.intensity.Override(0.8f);
+            bloom.scatter.Override(0.7f);
 
             var smh = p.Add<ShadowsMidtonesHighlights>();
-            smh.shadows.Override(new Vector4(0.96f, 0.96f, 1.06f, 0f));    // slightly blue-violet
-            smh.highlights.Override(new Vector4(1.04f, 1.01f, 0.96f, 0f)); // slightly warm
+            smh.shadows.Override(new Vector4(0.92f, 0.93f, 1.1f, 0f));     // cold blue-violet shadows
+            smh.highlights.Override(new Vector4(1.06f, 1.0f, 0.92f, 0f));  // warm highlights
 
             var vignette = p.Add<Vignette>();
-            vignette.intensity.Override(0.2f);
+            vignette.intensity.Override(0.35f);
             vignette.smoothness.Override(0.4f);
+
+            var grain = p.Add<FilmGrain>();
+            grain.type.Override(FilmGrainLookup.Thin1);
+            grain.intensity.Override(0.15f);
 
             foreach (VolumeComponent c in p.components)
             {
@@ -235,43 +227,67 @@ namespace EvilSanta.EditorTools
 
         static GameObject CreateElfPrefab(Mats mats, Phys phys, ElfTuning tuning)
         {
-            // 1.1 m tall, head about 40% of height, big mitts (Art Style Guide shape table).
+            // 0.55 m tall (knee height to a human), head about 40% of height, big mitts,
+            // hat tip glows in team color so teammates read in the dark (Art Style Guide).
             var root = new GameObject("Elf") { tag = "Player" };
 
             var capsule = root.AddComponent<CapsuleCollider>();
-            capsule.height = 1.1f;
-            capsule.radius = 0.3f;
-            capsule.center = new Vector3(0f, 0.55f, 0f);
+            capsule.height = 0.55f;
+            capsule.radius = 0.14f;
+            capsule.center = new Vector3(0f, 0.275f, 0f);
             capsule.sharedMaterial = phys.Elf;
 
             var rb = root.AddComponent<Rigidbody>();
-            rb.mass = 20f;
+            rb.mass = 10f;
             rb.freezeRotation = true;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
 
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
-            Part(PrimitiveType.Capsule, "Body", visual, new Vector3(0f, 0.36f, 0f), new Vector3(0.56f, 0.36f, 0.5f), mats.ElfTeal);
-            Part(PrimitiveType.Sphere, "Head", visual, new Vector3(0f, 0.84f, 0f), Vector3.one * 0.46f, mats.Paper);
-            Part(PrimitiveType.Cube, "Eyes", visual, new Vector3(0f, 0.88f, 0.21f), new Vector3(0.22f, 0.06f, 0.04f), mats.Ink);
-            Part(PrimitiveType.Sphere, "Nose", visual, new Vector3(0f, 0.82f, 0.24f), Vector3.one * 0.08f, mats.CandyRed);
-            var hat = Part(PrimitiveType.Cylinder, "Hat", visual, new Vector3(0f, 1.1f, -0.02f), new Vector3(0.36f, 0.14f, 0.36f), mats.ElfTeal);
-            hat.localRotation = Quaternion.Euler(-12f, 0f, 0f);
-            Part(PrimitiveType.Sphere, "HatPom", visual, new Vector3(0f, 1.27f, -0.08f), Vector3.one * 0.13f, mats.Paper);
-            Part(PrimitiveType.Sphere, "MittL", visual, new Vector3(-0.34f, 0.42f, 0.06f), Vector3.one * 0.18f, mats.CandyRed);
-            Part(PrimitiveType.Sphere, "MittR", visual, new Vector3(0.34f, 0.42f, 0.06f), Vector3.one * 0.18f, mats.CandyRed);
+            BuildElfBody(visual, mats.ElfTeal, mats.Paper, mats.ElfTeal, mats.ElfTealGlow, mats.FadedRed, mats.Ink);
+
+            // Flashlight beam: off until the elf picks up a flashlight.
+            var beam = SpotLight("Flashlight Beam", root.transform, new Vector3(0.1f, 0.3f, 0.12f), Quaternion.Euler(4f, 0f, 0f),
+                                 Hex("#FFE9C7"), 4f, 7f, 50f, shadows: true);
+            beam.enabled = false;
 
             var input = root.AddComponent<ElfInput>();
             var motor = root.AddComponent<ElfMotor>();
             root.AddComponent<ElfGrabber>();
+            root.AddComponent<ElfInventory>();
+            root.AddComponent<ElfInteractor>();
+            var flashlight = root.AddComponent<ElfFlashlight>();
             SetRef(motor, "tuning", tuning);
             SetRef(motor, "input", input);
+            SetRef(flashlight, "beam", beam);
 
             string path = $"{PrefabDir}/Elf.prefab";
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        /// <summary>The 0.55 m elf body out of primitives, feet at the parent's origin, facing +Z.</summary>
+        static void BuildElfBody(Transform parent, Material body, Material skin, Material hat, Material hatTip, Material mitts, Material eyes)
+        {
+            Part(PrimitiveType.Capsule, "Body", parent, new Vector3(0f, 0.18f, 0f), new Vector3(0.28f, 0.18f, 0.25f), body);
+            Part(PrimitiveType.Sphere, "Head", parent, new Vector3(0f, 0.42f, 0f), Vector3.one * 0.23f, skin);
+            Part(PrimitiveType.Cube, "Eyes", parent, new Vector3(0f, 0.44f, 0.105f), new Vector3(0.11f, 0.03f, 0.02f), eyes);
+            Part(PrimitiveType.Sphere, "Nose", parent, new Vector3(0f, 0.41f, 0.12f), Vector3.one * 0.04f, mitts);
+            var h = Part(PrimitiveType.Cylinder, "Hat", parent, new Vector3(0f, 0.55f, -0.01f), new Vector3(0.18f, 0.07f, 0.18f), hat);
+            h.localRotation = Quaternion.Euler(-12f, 0f, 0f);
+            Part(PrimitiveType.Sphere, "HatTip", parent, new Vector3(0f, 0.635f, -0.04f), Vector3.one * 0.065f, hatTip);
+            Part(PrimitiveType.Sphere, "MittL", parent, new Vector3(-0.17f, 0.21f, 0.03f), Vector3.one * 0.09f, mitts);
+            Part(PrimitiveType.Sphere, "MittR", parent, new Vector3(0.17f, 0.21f, 0.03f), Vector3.one * 0.09f, mitts);
+        }
+
+        static void CreatePresentPrefabs(Mats mats, Phys phys)
+        {
+            // Sized for elf hands (Art Style Guide): small 0.3 m (one elf) to big 0.6 m (two elves).
+            CreatePresentPrefab("Present_Small", 0.3f, 1.5f, mats.PresentRed, mats.PresentGold, phys);
+            CreatePresentPrefab("Present_Medium", 0.45f, 3f, mats.PresentGold, mats.PresentRed, phys);
+            CreatePresentPrefab("Present_Big", 0.6f, 6f, mats.PresentRed, mats.PresentGold, phys);
         }
 
         static GameObject CreatePresentPrefab(string name, float size, float mass, Material wrap, Material ribbon, Phys phys)
@@ -301,228 +317,149 @@ namespace EvilSanta.EditorTools
 
         // ---------------------------------------------------------------- scene
 
-        static void SetupLighting()
+        /// <summary>Art Style Guide "Lighting (indoor night)": moonlight only through windows, near-black ambient, dark fog.</summary>
+        static Light SetupIndoorNightLighting(Quaternion moonRotation)
         {
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.color = Hex("#FFE7C4");
-            sun.intensity = 1.6f;
-            sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
-            RenderSettings.sun = sun;
+            var moon = new GameObject("Moonlight").AddComponent<Light>();
+            moon.type = LightType.Directional;
+            moon.color = Moonlight;
+            moon.intensity = 0.35f;
+            moon.shadows = LightShadows.Soft;
+            moon.transform.rotation = moonRotation;
+            RenderSettings.sun = moon;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Hex("#9CC8F5");
-            RenderSettings.ambientEquatorColor = Hex("#FFE1C7");
-            RenderSettings.ambientGroundColor = Hex("#B9CCE8");
+            RenderSettings.ambientSkyColor = Hex("#1E2540");
+            RenderSettings.ambientEquatorColor = Hex("#2A2633");
+            RenderSettings.ambientGroundColor = Hex("#141219");
 
             RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = Hex("#FFD9B8");
-            RenderSettings.fogStartDistance = 40f;
-            RenderSettings.fogEndDistance = 140f;
+            RenderSettings.fogMode = FogMode.Exponential;
+            RenderSettings.fogColor = RoomShadow;
+            RenderSettings.fogDensity = 0.02f;
 
-            Shader skyShader = Shader.Find("Skybox/Procedural");
-            if (skyShader != null)
-            {
-                string path = $"{MatDir}/M_Sky_Day.mat";
-                var sky = AssetDatabase.LoadAssetAtPath<Material>(path);
-                if (sky == null) { sky = new Material(skyShader); AssetDatabase.CreateAsset(sky, path); }
-                sky.SetColor("_SkyTint", Hex("#7FB8F0"));
-                sky.SetColor("_GroundColor", Hex("#FFD9B8"));
-                sky.SetFloat("_AtmosphereThickness", 0.7f);
-                sky.SetFloat("_Exposure", 1.15f);
-                sky.SetFloat("_SunDisk", 0f);
-                EditorUtility.SetDirty(sky);
-                RenderSettings.skybox = sky;
-            }
-        }
-
-        static void BuildVillage(Mats mats, Phys phys)
-        {
-            var level = new GameObject("Level").transform;
-
-            // Ground: 90 x 90 m of snow with a gingerbread fence so nobody gets lost.
-            Block("Ground", level, new Vector3(0f, -0.5f, 0f), new Vector3(90f, 1f, 90f), mats.Snow);
-            var fence = new GameObject("Fence").transform;
-            fence.SetParent(level, false);
-            for (int side = 0; side < 4; side++)
-            {
-                Quaternion r = Quaternion.Euler(0f, side * 90f, 0f);
-                var rail = Block("Fence", fence, r * new Vector3(0f, 0.6f, 44.5f), new Vector3(90f, 1.2f, 0.4f), mats.Gingerbread);
-                rail.transform.localRotation = r;
-            }
-
-            // Three cabins with snowy gable roofs and glowing windows. Roofs are climbable.
-            Cabin(level, mats, new Vector3(-14f, 0f, 10f), 20f);
-            Cabin(level, mats, new Vector3(-3f, 0f, 19f), -8f);
-            Cabin(level, mats, new Vector3(11f, 0f, 14f), -30f);
-
-            // Sleigh with a drop-off trigger for Week 4.
-            var sleigh = new GameObject("Sleigh").transform;
-            sleigh.SetParent(level, false);
-            sleigh.SetPositionAndRotation(new Vector3(7f, 0f, -7f), Quaternion.Euler(0f, -60f, 0f));
-            Block("Body", sleigh, new Vector3(0f, 0.75f, 0f), new Vector3(1.8f, 0.9f, 3.2f), mats.CandyRed);
-            Block("Seat", sleigh, new Vector3(0f, 1.35f, -1.1f), new Vector3(1.8f, 0.5f, 1f), mats.CandyRed);
-            Block("RunnerL", sleigh, new Vector3(-0.75f, 0.15f, 0.2f), new Vector3(0.15f, 0.3f, 3.8f), mats.Gold);
-            Block("RunnerR", sleigh, new Vector3(0.75f, 0.15f, 0.2f), new Vector3(0.15f, 0.3f, 3.8f), mats.Gold);
-            var drop = new GameObject("DropZone").AddComponent<BoxCollider>();
-            drop.transform.SetParent(sleigh, false);
-            drop.transform.localPosition = new Vector3(0f, 1.6f, 0.4f);
-            drop.size = new Vector3(1.8f, 1.4f, 2.2f);
-            drop.isTrigger = true;
-
-            // A raised platform with a ramp up, plus a standalone jump ramp.
-            Block("Platform", level, new Vector3(-10f, 1f, -12f), new Vector3(7f, 2f, 7f), mats.SnowShadow);
-            Ramp(level, mats.SnowShadow, new Vector3(-10f, 0f, -3f), 180f, 2f, 20f, 3f);
-            Ramp(level, mats.SnowShadow, new Vector3(14f, 0f, 2f), 90f, 1.4f, 24f, 3f);
-            Ramp(level, mats.SnowShadow, new Vector3(-22f, 0f, -6f), 0f, 0.8f, 14f, 4f);
-
-            // Ice patches: low traction for elves, low friction for presents.
-            IcePatch(level, mats, phys, new Vector3(2f, 0f, 6f), new Vector2(8f, 5f), 15f);
-            IcePatch(level, mats, phys, new Vector3(-18f, 0f, -14f), new Vector2(6f, 9f), -10f);
-            IcePatch(level, mats, phys, new Vector3(18f, 0f, -16f), new Vector2(10f, 6f), 40f);
-
-            // Pines around the edges.
-            Vector3[] trees =
-            {
-                new(-30f, 0f, 25f), new(-25f, 0f, 32f), new(24f, 0f, 30f), new(32f, 0f, 18f),
-                new(-34f, 0f, -20f), new(30f, 0f, -28f), new(-6f, 0f, 34f), new(0f, 0f, -30f),
-            };
-            for (int i = 0; i < trees.Length; i++) Tree(level, mats, trees[i], 0.9f + (i % 3) * 0.2f);
-        }
-
-        static void PlacePresents(GameObject[] presents)
-        {
-            var parent = new GameObject("Presents").transform;
-            var rng = new System.Random(1225);
-            Vector3[] spots =
-            {
-                new(-2f, 0f, 2f), new(2f, 0f, 0f), new(-4f, 0f, -1f), new(-12f, 2f, -12f), new(-9f, 2f, -13f),
-                new(-14f, 0f, 5f), new(10f, 0f, 9f), new(4f, 0f, 7f), new(16f, 0f, -14f), new(-1f, 0f, 14f),
-            };
-            for (int i = 0; i < spots.Length; i++)
-            {
-                GameObject prefab = presents[i % 5 == 4 ? 2 : (i % 2)];
-                var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-                go.transform.SetPositionAndRotation(spots[i] + Vector3.up * 1f,
-                    Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f));
-            }
+            RenderSettings.skybox = null;
+            RenderSettings.reflectionIntensity = 0.3f;
+            return moon;
         }
 
         static void SetupCamera(GameObject elf)
         {
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
-            cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 300f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = RoomShadow;
+            cam.nearClipPlane = 0.03f;
+            cam.farClipPlane = 80f;
             camGo.AddComponent<AudioListener>();
             var camData = cam.GetUniversalAdditionalCameraData();
             camData.renderPostProcessing = true;
             camGo.AddComponent<CinemachineBrain>();
 
             var pivot = new GameObject("Camera Pivot").AddComponent<ElfCameraRig>();
-            pivot.transform.position = elf.transform.position + Vector3.up;
+            pivot.transform.position = elf.transform.position + Vector3.up * 0.45f;
             SetRef(pivot, "target", elf.transform);
             SetRef(pivot, "input", elf.GetComponent<ElfInput>());
+            SetFloat(pivot, "pivotHeight", 0.45f);
+            SetFloat(pivot, "minPitch", -50f);
+            SetFloat(pivot, "startPitch", 3f);
 
+            // Style guide: about 2.5 m behind and 1 m up, close to the floor so furniture looms.
             var vcamGo = new GameObject("Elf Camera");
             var vcam = vcamGo.AddComponent<CinemachineCamera>();
             vcam.Follow = pivot.transform;
-            vcam.Lens.FieldOfView = 55f;
-            vcam.Lens.NearClipPlane = 0.1f;
-            vcam.Lens.FarClipPlane = 300f;
+            vcam.Lens.FieldOfView = 60f;
+            vcam.Lens.NearClipPlane = 0.03f;
+            vcam.Lens.FarClipPlane = 80f;
 
             var follow = vcamGo.AddComponent<CinemachineThirdPersonFollow>();
-            follow.ShoulderOffset = new Vector3(0.35f, 0.35f, 0f);
-            follow.VerticalArmLength = 0.25f;
-            follow.CameraSide = 0.75f;
-            follow.CameraDistance = 5.5f;
+            follow.ShoulderOffset = new Vector3(0.15f, 0.25f, 0f);
+            follow.VerticalArmLength = 0.3f;
+            follow.CameraSide = 0.6f;
+            follow.CameraDistance = 2.5f;
             follow.Damping = new Vector3(0.1f, 0.3f, 0.3f);
             follow.AvoidObstacles.Enabled = true;
             follow.AvoidObstacles.CollisionFilter = Physics.DefaultRaycastLayers;
             follow.AvoidObstacles.IgnoreTag = "Player";
-            follow.AvoidObstacles.CameraRadius = 0.25f;
+            follow.AvoidObstacles.CameraRadius = 0.1f;
             follow.AvoidObstacles.DampingIntoCollision = 0.05f;
             follow.AvoidObstacles.DampingFromCollision = 0.4f;
 
             SetRef(elf.GetComponent<ElfMotor>(), "cameraRig", pivot);
         }
 
-        // ---------------------------------------------------------------- level pieces
+        // ---------------------------------------------------------------- building blocks
 
-        static void Cabin(Transform parent, Mats mats, Vector3 position, float yaw)
-        {
-            var cabin = new GameObject("Cabin").transform;
-            cabin.SetParent(parent, false);
-            cabin.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
-
-            Block("Walls", cabin, new Vector3(0f, 1.5f, 0f), new Vector3(5f, 3f, 4f), mats.Gingerbread);
-            var roof = Block("Roof", cabin, new Vector3(0f, 3f, 0f), new Vector3(5.6f, 2.6f, 2.6f), mats.Snow);
-            roof.transform.localRotation = Quaternion.Euler(45f, 0f, 0f);
-            Block("Chimney", cabin, new Vector3(1.6f, 4.3f, 0.6f), new Vector3(0.7f, 1.6f, 0.7f), mats.CandyRed);
-            Block("Door", cabin, new Vector3(0f, 0.8f, 2.02f), new Vector3(1f, 1.6f, 0.1f), mats.Ink, collider: false);
-            Block("WindowL", cabin, new Vector3(-1.6f, 1.7f, 2.02f), new Vector3(0.8f, 0.8f, 0.1f), mats.Window, collider: false);
-            Block("WindowR", cabin, new Vector3(1.6f, 1.7f, 2.02f), new Vector3(0.8f, 0.8f, 0.1f), mats.Window, collider: false);
-        }
-
-        /// <summary>A ramp whose low end starts at <paramref name="foot"/> and climbs toward <paramref name="yaw"/>.</summary>
-        static void Ramp(Transform parent, Material mat, Vector3 foot, float yaw, float rise, float angle, float width)
-        {
-            float length = rise / Mathf.Sin(angle * Mathf.Deg2Rad);
-            const float thickness = 0.4f;
-            Quaternion heading = Quaternion.Euler(0f, yaw, 0f);
-            Quaternion tilt = heading * Quaternion.Euler(-angle, 0f, 0f);
-            // Centre of the top surface sits halfway up the slope; push down by half thickness.
-            Vector3 centre = foot + heading * Vector3.forward * (length * 0.5f * Mathf.Cos(angle * Mathf.Deg2Rad))
-                             + Vector3.up * (rise * 0.5f) - tilt * Vector3.up * (thickness * 0.5f);
-            var ramp = Block("Ramp", parent, centre, new Vector3(width, thickness, length), mat);
-            ramp.transform.rotation = tilt;
-        }
-
-        static void IcePatch(Transform parent, Mats mats, Phys phys, Vector3 position, Vector2 size, float yaw)
-        {
-            var ice = Block("Ice", parent, position + Vector3.up * 0.03f, new Vector3(size.x, 0.06f, size.y), mats.Ice);
-            ice.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            ice.GetComponent<Collider>().sharedMaterial = phys.Ice;
-            ice.AddComponent<SurfaceProperties>().Traction = 0.12f;
-        }
-
-        static void Tree(Transform parent, Mats mats, Vector3 position, float scale)
-        {
-            var tree = new GameObject("Pine").transform;
-            tree.SetParent(parent, false);
-            tree.position = position;
-            tree.localScale = Vector3.one * scale;
-            Part(PrimitiveType.Cylinder, "Trunk", tree, new Vector3(0f, 0.6f, 0f), new Vector3(0.5f, 0.6f, 0.5f), mats.Gingerbread, keepCollider: true);
-            Part(PrimitiveType.Sphere, "Lower", tree, new Vector3(0f, 2.2f, 0f), new Vector3(3f, 2.6f, 3f), mats.Pine, keepCollider: true);
-            Part(PrimitiveType.Sphere, "Upper", tree, new Vector3(0f, 3.8f, 0f), new Vector3(2f, 2.2f, 2f), mats.Pine, keepCollider: true);
-            Part(PrimitiveType.Sphere, "Snowcap", tree, new Vector3(0f, 4.8f, 0f), new Vector3(1f, 0.6f, 1f), mats.Snow);
-        }
-
-        static GameObject Block(string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat, bool collider = true)
+        static GameObject Block(string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat,
+                                bool collider = true, bool isStatic = true, bool castShadows = true)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            go.GetComponent<Renderer>().sharedMaterial = mat;
-            go.isStatic = true;
+            var r = go.GetComponent<Renderer>();
+            r.sharedMaterial = mat;
+            if (!castShadows) r.shadowCastingMode = ShadowCastingMode.Off;
+            go.isStatic = isStatic;
             if (!collider) Object.DestroyImmediate(go.GetComponent<Collider>());
             return go;
         }
 
-        static Transform Part(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider = false)
+        static Transform Part(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat,
+                              bool keepCollider = false, bool castShadows = true)
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            go.GetComponent<Renderer>().sharedMaterial = mat;
+            var r = go.GetComponent<Renderer>();
+            r.sharedMaterial = mat;
+            if (!castShadows) r.shadowCastingMode = ShadowCastingMode.Off;
             if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
             return go.transform;
+        }
+
+        static Transform Empty(string name, Transform parent, Vector3 localPos, float yaw = 0f)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.localPosition = localPos;
+            t.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            return t;
+        }
+
+        static Light PointLight(string name, Transform parent, Vector3 localPos, Color color, float intensity, float range, bool shadows)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            return l;
+        }
+
+        static Light SpotLight(string name, Transform parent, Vector3 localPos, Quaternion localRot, Color color,
+                               float intensity, float range, float angle, bool shadows)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.spotAngle = angle;
+            l.innerSpotAngle = angle * 0.6f;
+            l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            return l;
         }
 
         // ---------------------------------------------------------------- helpers
@@ -536,10 +473,19 @@ namespace EvilSanta.EditorTools
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        static void SetFloat(Object target, string field, float value)
+        {
+            var so = new SerializedObject(target);
+            SerializedProperty p = so.FindProperty(field);
+            if (p == null) { Debug.LogWarning($"[Evil Santa] {target.GetType().Name}.{field} not found"); return; }
+            p.floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         static void AddSceneToBuild(string path)
         {
             List<EditorBuildSettingsScene> scenes = EditorBuildSettings.scenes.ToList();
-            if (scenes.Any(s => s.path == path)) return;
+            scenes.RemoveAll(s => s.path == path);
             scenes.Insert(0, new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = scenes.ToArray();
         }

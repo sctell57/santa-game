@@ -13,13 +13,15 @@ namespace EvilSanta.Player
         public bool Sprint;
         public bool JumpHeld;
         public bool GrabHeld;
+        public bool InteractHeld;
     }
 
     /// <summary>
     /// Local gamepad + keyboard/mouse input. Actions are built in code so the project
     /// needs no generated input asset; they still support runtime rebinding later.
     /// Gamepad: left stick move, right stick look, A/Cross jump, RT grab (hold),
-    /// RB or X/Square throw, LT sprint, D-pad down respawn.
+    /// RB or X/Square throw, LT sprint, Y/Triangle interact, D-pad up flashlight, D-pad down respawn.
+    /// Keyboard: E interact (E used to also grab; grab is the left mouse button now), Q flashlight.
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class ElfInput : MonoBehaviour
@@ -30,8 +32,8 @@ namespace EvilSanta.Player
         float mouseLookSpeed = 0.1f;
         [SerializeField] bool invertY;
 
-        InputAction move, lookStick, lookMouse, jump, sprint, grab, throwAction, respawn, releaseCursor;
-        bool jumpQueued, throwQueued, respawnQueued;
+        InputAction move, lookStick, lookMouse, jump, sprint, grab, throwAction, respawn, releaseCursor, interact, flashlight;
+        bool jumpQueued, throwQueued, respawnQueued, interactQueued, flashlightQueued;
 
         public ElfCommand Command { get; private set; }
         /// <summary>Camera yaw/pitch change this frame, in degrees.</summary>
@@ -54,10 +56,12 @@ namespace EvilSanta.Player
 
             jump = Button("Jump", "<Gamepad>/buttonSouth", "<Keyboard>/space");
             sprint = Button("Sprint", "<Gamepad>/leftTrigger", "<Keyboard>/leftShift");
-            grab = Button("Grab", "<Gamepad>/rightTrigger", "<Mouse>/leftButton", "<Keyboard>/e");
+            grab = Button("Grab", "<Gamepad>/rightTrigger", "<Mouse>/leftButton");
             throwAction = Button("Throw", "<Gamepad>/rightShoulder", "<Gamepad>/buttonWest", "<Mouse>/rightButton", "<Keyboard>/f");
             respawn = Button("Respawn", "<Gamepad>/dpad/down", "<Keyboard>/r");
             releaseCursor = Button("ReleaseCursor", "<Keyboard>/escape");
+            interact = Button("Interact", "<Gamepad>/buttonNorth", "<Keyboard>/e");
+            flashlight = Button("Flashlight", "<Gamepad>/dpad/up", "<Keyboard>/q");
         }
 
         static InputAction Button(string name, params string[] paths)
@@ -67,7 +71,7 @@ namespace EvilSanta.Player
             return a;
         }
 
-        InputAction[] All => new[] { move, lookStick, lookMouse, jump, sprint, grab, throwAction, respawn, releaseCursor };
+        InputAction[] All => new[] { move, lookStick, lookMouse, jump, sprint, grab, throwAction, respawn, releaseCursor, interact, flashlight };
 
         void OnEnable() { foreach (var a in All) a.Enable(); }
         void OnDisable()
@@ -91,6 +95,8 @@ namespace EvilSanta.Player
             if (jump.WasPressedThisFrame()) jumpQueued = true;
             if (throwAction.WasPressedThisFrame()) throwQueued = true;
             if (respawn.WasPressedThisFrame()) respawnQueued = true;
+            if (interact.WasPressedThisFrame()) interactQueued = true;
+            if (flashlight.WasPressedThisFrame()) flashlightQueued = true;
 
             Vector2 look = lookStick.ReadValue<Vector2>() * (stickLookSpeed * Time.deltaTime);
             if (Cursor.lockState == CursorLockMode.Locked)
@@ -104,6 +110,7 @@ namespace EvilSanta.Player
                 Sprint = sprint.IsPressed(),
                 JumpHeld = jump.IsPressed(),
                 GrabHeld = grab.IsPressed(),
+                InteractHeld = interact.IsPressed(),
             };
         }
 
@@ -111,13 +118,16 @@ namespace EvilSanta.Player
         public bool ConsumeJump() { bool v = jumpQueued; jumpQueued = false; return v; }
         public bool ConsumeThrow() { bool v = throwQueued; throwQueued = false; return v; }
         public bool ConsumeRespawn() { bool v = respawnQueued; respawnQueued = false; return v; }
+        // Interact and flashlight are read in Update (they drive UI, not physics).
+        public bool ConsumeInteract() { bool v = interactQueued; interactQueued = false; return v; }
+        public bool ConsumeFlashlight() { bool v = flashlightQueued; flashlightQueued = false; return v; }
 
         void TrackDevice()
         {
             var pad = Gamepad.current;
             if (pad != null && (pad.leftStick.ReadValue().sqrMagnitude > 0.04f ||
                                 pad.rightStick.ReadValue().sqrMagnitude > 0.04f ||
-                                pad.buttonSouth.isPressed || pad.rightTrigger.isPressed))
+                                pad.buttonSouth.isPressed || pad.buttonNorth.isPressed || pad.rightTrigger.isPressed))
                 UsingGamepad = true;
             else if ((Keyboard.current != null && Keyboard.current.anyKey.isPressed) ||
                      (Mouse.current != null && Mouse.current.delta.ReadValue().sqrMagnitude > 4f))
