@@ -10,8 +10,10 @@ namespace EvilSanta.Level
     /// entry path, then loops a patrol. Noises within earshot pull him over to look around.
     /// If he sees an elf in his view cone (or bumps into one) that elf is caught and goes back
     /// to their last checkpoint.
-    /// Moves on rails (kinematic, straight lines between points), so keep routes clear of
-    /// furniture. Swap for a NavMeshAgent once the AI Navigation package is in.
+    /// Moves on rails (straight lines between points, by moving the transform each frame; the
+    /// kinematic Rigidbody just follows), so keep routes clear of furniture. If he makes no progress
+    /// for a while he skips to the next point and says so in the Console. Swap for a NavMeshAgent
+    /// once the AI Navigation package is in.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class GuardElf : MonoBehaviour
@@ -49,6 +51,11 @@ namespace EvilSanta.Level
         Vector3 noisePosition;
         ElfMotor[] elves = Array.Empty<ElfMotor>();
         float nextElfRefresh;
+        Vector3 progressCheckPos;
+        float progressCheckTime;
+
+        [SerializeField, Tooltip("Log state changes to the Console.")]
+        bool debugLog = true;
 
         public State Current => state;
         public event Action EntranceFinished;
@@ -65,7 +72,7 @@ namespace EvilSanta.Level
         {
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
+            body.interpolation = RigidbodyInterpolation.None; // we move the transform ourselves
             SetLights(false);
         }
 
@@ -77,35 +84,37 @@ namespace EvilSanta.Level
             if (state != State.Offstage) return;
             SetLights(true);
             index = 0;
-            state = entryPath.Length > 0 ? State.Entering : State.Patrol;
+            SetState(entryPath.Length > 0 ? State.Entering : State.Patrol);
+            if (patrolPoints.Length == 0) Debug.LogWarning("[Evil Santa] Guard has no patrol points.", this);
         }
 
         void OnNoise(NoiseEvent e)
         {
             if (state != State.Patrol && state != State.Investigate) return;
-            if ((e.Position - body.position).sqrMagnitude > e.Radius * e.Radius * hearing * hearing) return;
+            if ((e.Position - transform.position).sqrMagnitude > e.Radius * e.Radius * hearing * hearing) return;
             bool wasCalm = state == State.Patrol;
             noisePosition = e.Position;
             arrivedAtNoise = false;
-            state = State.Investigate;
+            SetState(State.Investigate);
             if (wasCalm) LevelHud.Toast("The guard heard that...", 2f);
         }
 
-        void FixedUpdate()
+        void Update()
         {
             if (state == State.Offstage) return;
             float now = Time.time;
+            float dt = Time.deltaTime;
 
             switch (state)
             {
                 case State.Entering:
-                    if (MoveTo(entryPath[index].position, walkSpeed))
+                    if (MoveTo(entryPath[index].position, walkSpeed, dt))
                     {
                         index++;
                         if (index >= entryPath.Length)
                         {
-                            state = State.Patrol;
-                            index = NearestPatrolPoint();
+                            SetState(State.Patrol);
+                            index = 0; // first patrol point is the one by the door
                             EntranceFinished?.Invoke();
                         }
                     }
@@ -113,7 +122,7 @@ namespace EvilSanta.Level
 
                 case State.Patrol:
                     if (patrolPoints.Length == 0 || now < waitUntil) break;
-                    if (MoveTo(patrolPoints[index].position, walkSpeed))
+                    if (MoveTo(patrolPoints[index].position, walkSpeed, dt))
                     {
                         index = (index + 1) % patrolPoints.Length;
                         waitUntil = now + pauseAtPoint;
@@ -123,7 +132,7 @@ namespace EvilSanta.Level
                 case State.Investigate:
                     if (!arrivedAtNoise)
                     {
-                        if (MoveTo(noisePosition, investigateSpeed, stopShort: 0.5f))
+                        if (MoveTo(noisePosition, investigateSpeed, dt, stopShort: 0.5f))
                         {
                             arrivedAtNoise = true;
                             waitUntil = now + lookAroundSeconds;
@@ -132,24 +141,26 @@ namespace EvilSanta.Level
                     else if (now < waitUntil)
                     {
                         // Look around: sweep left and right.
-                        float yaw = Mathf.Sin((waitUntil - now) * 2.2f) * 70f * Time.fixedDeltaTime;
-                        body.MoveRotation(body.rotation * Quaternion.Euler(0f, yaw, 0f));
+                        float yaw = Mathf.Sin((waitUntil - now) * 2.2f) * 70f * dt;
+                        transform.rotation *= Quaternion.Euler(0f, yaw, 0f);
                     }
                     else
                     {
-                        state = State.Patrol;
+                        SetState(State.Patrol);
                         index = NearestPatrolPoint();
                     }
                     break;
             }
 
+            CheckProgress(now);
+
             if (now >= graceUntil) LookForElves(now);
         }
 
         /// <summary>Walk toward a point on the floor. True once there.</summary>
-        bool MoveTo(Vector3 target, float speed, float stopShort = 0.05f)
+        bool MoveTo(Vector3 target, float speed, float dt, float stopShort = 0.05f)
         {
-            Vector3 pos = body.position;
+            Vector3 pos = transform.position;
             Vector3 to = target - pos;
             to.y = 0f;
             float distance = to.magnitude;
@@ -157,12 +168,37 @@ namespace EvilSanta.Level
 
             Vector3 dir = to / distance;
             Quaternion facing = Quaternion.LookRotation(dir, Vector3.up);
-            body.MoveRotation(Quaternion.RotateTowards(body.rotation, facing, turnSpeed * Time.fixedDeltaTime));
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, turnSpeed * dt);
             // Shuffle slowly while still turning to face the way.
-            float alignment = Mathf.Clamp01(Vector3.Dot(body.rotation * Vector3.forward, dir));
-            float step = Mathf.Min(speed * Mathf.Lerp(0.2f, 1f, alignment) * Time.fixedDeltaTime, distance - stopShort);
-            body.MovePosition(pos + dir * step);
+            float alignment = Mathf.Clamp01(Vector3.Dot(transform.forward, dir));
+            float step = Mathf.Min(speed * Mathf.Lerp(0.3f, 1f, alignment) * dt, distance - stopShort);
+            transform.position = pos + dir * step;
             return false;
+        }
+
+        /// <summary>Watchdog: if he hasn't moved 5 cm in 2 s while walking, skip to the next point.</summary>
+        void CheckProgress(float now)
+        {
+            bool walking = state == State.Entering || (state == State.Patrol && now >= waitUntil) ||
+                           (state == State.Investigate && !arrivedAtNoise);
+            if (!walking || (transform.position - progressCheckPos).sqrMagnitude > 0.0025f)
+            {
+                progressCheckPos = transform.position;
+                progressCheckTime = now;
+                return;
+            }
+            if (now - progressCheckTime < 2f) return;
+            progressCheckTime = now;
+            Debug.LogWarning($"[Evil Santa] Guard stuck at {transform.position} in {state}; skipping ahead.", this);
+            if (state == State.Entering) { index++; if (index >= entryPath.Length) { SetState(State.Patrol); index = 0; } }
+            else if (state == State.Patrol && patrolPoints.Length > 0) index = (index + 1) % patrolPoints.Length;
+            else { SetState(State.Patrol); index = NearestPatrolPoint(); }
+        }
+
+        void SetState(State next)
+        {
+            if (debugLog && next != state) Debug.Log($"[Evil Santa] Guard: {state} -> {next}", this);
+            state = next;
         }
 
         int NearestPatrolPoint()
@@ -171,7 +207,7 @@ namespace EvilSanta.Level
             float bestSq = float.MaxValue;
             for (int i = 0; i < patrolPoints.Length; i++)
             {
-                float sq = (patrolPoints[i].position - body.position).sqrMagnitude;
+                float sq = (patrolPoints[i].position - transform.position).sqrMagnitude;
                 if (sq < bestSq) { bestSq = sq; best = i; }
             }
             return best;
@@ -185,8 +221,8 @@ namespace EvilSanta.Level
                 nextElfRefresh = now + 2f;
             }
 
-            Vector3 eye = body.position + Vector3.up * eyeHeight;
-            Vector3 forward = body.rotation * Vector3.forward;
+            Vector3 eye = transform.position + Vector3.up * eyeHeight;
+            Vector3 forward = transform.forward;
             foreach (ElfMotor elf in elves)
             {
                 if (elf == null) continue;
@@ -194,7 +230,7 @@ namespace EvilSanta.Level
                 Vector3 to = target - eye;
                 float distance = to.magnitude;
 
-                Vector3 flat = elf.Body.position - body.position;
+                Vector3 flat = elf.Body.position - transform.position;
                 float height = flat.y;
                 flat.y = 0f;
                 if (flat.magnitude <= catchDistance + 0.15f && Mathf.Abs(height) < 0.4f) { Catch(elf, now); return; }
@@ -212,10 +248,10 @@ namespace EvilSanta.Level
         void Catch(ElfMotor elf, float now)
         {
             graceUntil = now + graceSeconds;
-            ProceduralSfx.Play(ProceduralSfx.Jingle, body.position, 0.8f, 0.6f);
+            ProceduralSfx.Play(ProceduralSfx.Jingle, transform.position, 0.8f, 0.6f);
             LevelHud.Banner("CAUGHT!\nThe guard drags you back by the collar.", 2.5f);
             elf.Respawn();
-            if (state == State.Investigate) { state = State.Patrol; index = NearestPatrolPoint(); }
+            if (state == State.Investigate) { SetState(State.Patrol); index = NearestPatrolPoint(); }
         }
 
         void SetLights(bool on)

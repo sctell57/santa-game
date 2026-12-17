@@ -5,6 +5,8 @@ Unity 6 LTS, URP, Netcode for GameObjects with Unity Lobby + Relay (Steam invite
 
 This repo is the 8-week graybox prototype. **Week 1 goal: one elf that feels good to move around alone.**
 
+**Camera (Dec 2026):** first person, from the eyes of a 0.55 m elf (44 cm off the floor). Look at things and press Interact to use them; a dot in the middle of the screen turns orange when you can. Your own body only casts a shadow. To go back to the orbiting camera, set `FirstPersonCamera` to false in `GrayboxBuilder.cs` and rebuild the level.
+
 **Tone (Dec 2026):** the game is creepy. A Christmas house at night seen from the floor: elves are 0.55 m tall (knee height to a human), Evil Santa is about 2.2 m, rooms are built at real human scale with slightly oversized furniture. See the Art Style Guide.
 
 ## First-time setup (about 15 minutes)

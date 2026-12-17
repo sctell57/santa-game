@@ -100,6 +100,15 @@ namespace EvilSanta.UI
             const float h = 1080f;
             float now = Time.time;
 
+            // Crosshair dot for first person aiming (hidden while reading).
+            if (docBody == null)
+            {
+                bool aiming = promptFrame >= Time.frameCount - 1 && !string.IsNullOrEmpty(prompt);
+                float size = aiming ? 10f : 6f;
+                DrawRect(new Rect(w * 0.5f - size * 0.5f, h * 0.5f - size * 0.5f, size, size),
+                         aiming ? new Color(1f, 0.71f, 0.35f, 0.95f) : new Color(0.95f, 0.9f, 0.81f, 0.5f));
+            }
+
             // Pockets, top left.
             if (pockets == null) pockets = FindAnyObjectByType<ElfInventory>();
             if (pockets != null)
