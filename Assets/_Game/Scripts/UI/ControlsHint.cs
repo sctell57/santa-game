@@ -19,12 +19,13 @@ namespace EvilSanta.UI
             "Left stick  Move        LT  Sprint\n" +
             "Right stick Look        A / Cross  Jump\n" +
             "Hold RT     Grab        RB or X / Square  Throw\n" +
+            "Y / Triangle  Interact  D-pad up  Flashlight\n" +
             "D-pad down  Respawn     View / Select  Hide this";
         const string Keys =
             "WASD  Move        Mouse  Look       Shift  Sprint\n" +
-            "Space  Jump       Hold LMB or E  Grab\n" +
-            "RMB or F  Throw   R  Respawn        Esc  Free cursor\n" +
-            "Tab  Hide this";
+            "Space  Jump       Hold LMB  Grab     RMB or F  Throw\n" +
+            "E  Interact       Q  Flashlight     R  Respawn\n" +
+            "Esc  Free cursor  Tab  Hide this";
 
         void Update()
         {
@@ -41,7 +42,7 @@ namespace EvilSanta.UI
             float scale = Screen.height / 1080f;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             string text = input != null && input.UsingGamepad ? Pad : Keys;
-            GUI.Box(new Rect(24, 1080 - 24 - 150, 640, 150), text, style);
+            GUI.Box(new Rect(24, 1080 - 24 - 180, 640, 180), text, style);
         }
     }
 }

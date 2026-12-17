@@ -8,9 +8,11 @@ using UnityEngine.Rendering.Universal;
 namespace EvilSanta.EditorTools
 {
     /// <summary>
-    /// Applies the Art Style Guide's "Project and URP asset" values to every URP asset
-    /// used by a quality level. Assets named Mobile/Low get a lighter preset sized for
-    /// Switch-class hardware (render scale 0.75, MSAA 2x, 1024 shadows, no SSAO).
+    /// Applies the Art Style Guide's "Project and URP asset" values (creepy indoor-night version)
+    /// to every URP asset used by a quality level: Forward+, HDR, 25 m shadows in 2 cascades,
+    /// shadowed additional lights for lamps and candles, tight SSAO for dark corners.
+    /// Assets named Mobile/Low get the lighter Xbox Series S preset (render scale 0.75, MSAA 2x,
+    /// 1024 shadows, smaller light shadow atlas, no SSAO).
     /// Uses serialized field names so it works even where URP has no public setter;
     /// anything it can't find is reported in the Console instead of failing silently.
     /// </summary>
@@ -41,7 +43,7 @@ namespace EvilSanta.EditorTools
             foreach (var asset in assets)
             {
                 string n = asset.name.ToLowerInvariant();
-                bool low = n.Contains("mobile") || n.Contains("low") || n.Contains("switch");
+                bool low = n.Contains("mobile") || n.Contains("low") || n.Contains("switch") || n.Contains("series");
                 ApplyTo(asset, low, log);
             }
 
@@ -51,7 +53,7 @@ namespace EvilSanta.EditorTools
 
         static void ApplyTo(UniversalRenderPipelineAsset asset, bool low, StringBuilder log)
         {
-            log.AppendLine($"  {asset.name} ({(low ? "low / Switch-sized preset" : "PC preset")})");
+            log.AppendLine($"  {asset.name} ({(low ? "low / Series S preset" : "PC preset")})");
             var so = new SerializedObject(asset);
 
             SetBool(so, "m_SupportsHDR", true, log);
@@ -59,36 +61,52 @@ namespace EvilSanta.EditorTools
             SetFloat(so, "m_RenderScale", low ? 0.75f : 1f, log);
             SetBool(so, "m_MainLightShadowsSupported", true, log);
             SetInt(so, "m_MainLightShadowmapResolution", low ? 1024 : 2048, log);
-            SetFloat(so, "m_ShadowDistance", low ? 40f : 60f, log);
+            SetFloat(so, "m_ShadowDistance", 25f, log); // rooms are small, camera is close
             SetInt(so, "m_ShadowCascadeCount", 2, log);
             SetFloat(so, "m_Cascade2Split", 0.25f, log);
             SetBool(so, "m_SoftShadowsSupported", true, log);
             SetInt(so, "m_SoftShadowQuality", 2, log, optional: true); // Medium
             SetInt(so, "m_AdditionalLightsRenderingMode", 1, log);     // Per Pixel
             SetInt(so, "m_AdditionalLightsPerObjectLimit", low ? 4 : 8, log);
-            SetBool(so, "m_AdditionalLightShadowsSupported", !low, log);
+            // Candles and lamps cast shadows. Keep at most 4 shadowed lights on screen (2 on Series S).
+            SetBool(so, "m_AdditionalLightShadowsSupported", true, log);
+            SetInt(so, "m_AdditionalLightsShadowmapResolution", low ? 1024 : 2048, log, optional: true);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(asset);
 
-            // SSAO lives on the renderer. Its class is internal to URP, so match it by name.
+            // SSAO and the rendering path live on the renderer. SSAO's class is internal to URP, so match it by name.
             SerializedProperty list = so.FindProperty("m_RendererDataList");
             bool foundSsao = false;
             for (int i = 0; list != null && i < list.arraySize; i++)
             {
                 if (list.GetArrayElementAtIndex(i).objectReferenceValue is not ScriptableRendererData data) continue;
+                if (data is UniversalRendererData)
+                {
+                    var rso = new SerializedObject(data);
+                    SerializedProperty mode = rso.FindProperty("m_RenderingMode");
+                    if (mode != null)
+                    {
+                        mode.intValue = 2; // Forward+ (many small lamps and candles per room)
+                        rso.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(data);
+                        log.AppendLine($"    {data.name}: rendering path Forward+");
+                    }
+                    else log.AppendLine($"    ! {data.name}: m_RenderingMode not found. Set Rendering Path to Forward+ by hand.");
+                }
                 foreach (ScriptableRendererFeature feature in data.rendererFeatures)
                 {
                     if (feature == null || feature.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
                     foundSsao = true;
                     feature.SetActive(!low);
                     var fso = new SerializedObject(feature);
-                    SetFloat(fso, "m_Settings.Intensity", 0.6f, log);
-                    SetFloat(fso, "m_Settings.Radius", 0.3f, log);
+                    SetFloat(fso, "m_Settings.Intensity", 0.8f, log);
+                    SetFloat(fso, "m_Settings.Radius", 0.15f, log);
                     SetFloat(fso, "m_Settings.DirectLightingStrength", 0.25f, log);
+                    SetBool(fso, "m_Settings.Downsample", true, log, optional: true);
                     fso.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(feature);
                     EditorUtility.SetDirty(data);
-                    log.AppendLine($"    SSAO on {data.name}: {(low ? "off" : "on, 0.6 / 0.3 / 0.25")}");
+                    log.AppendLine($"    SSAO on {data.name}: {(low ? "off" : "on, 0.8 / 0.15 / 0.25, downsampled")}");
                 }
             }
             if (!foundSsao && !low)

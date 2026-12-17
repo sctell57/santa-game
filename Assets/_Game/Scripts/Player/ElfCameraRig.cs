@@ -12,12 +12,14 @@ namespace EvilSanta.Player
     {
         [SerializeField] Transform target;
         [SerializeField] ElfInput input;
-        [SerializeField] float pivotHeight = 1.0f;
+        [SerializeField, Tooltip("Pivot height above the elf's feet. The camera sits about 1 m up in total.")]
+        float pivotHeight = 0.45f;
         [SerializeField, Tooltip("Higher = follows the elf more tightly.")]
         float followSharpness = 18f;
-        [SerializeField] float minPitch = -35f;
+        [SerializeField, Tooltip("Negative looks up. Elves spend a lot of time looking up at furniture.")]
+        float minPitch = -50f;
         [SerializeField] float maxPitch = 70f;
-        [SerializeField] float startPitch = 15f;
+        [SerializeField] float startPitch = 3f;
 
         float yaw, pitch;
 

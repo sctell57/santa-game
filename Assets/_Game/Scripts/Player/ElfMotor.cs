@@ -138,6 +138,13 @@ namespace EvilSanta.Player
             body.MoveRotation(maxDegrees < 0f ? goal : Quaternion.RotateTowards(body.rotation, goal, maxDegrees));
         }
 
+        /// <summary>Where Respawn (and getting caught) puts the elf from now on. Used by checkpoints.</summary>
+        public void SetSpawnPoint(Vector3 position, Quaternion rotation)
+        {
+            spawnPosition = position;
+            spawnRotation = rotation;
+        }
+
         public void Respawn()
         {
             if (grabber != null) grabber.Release();
