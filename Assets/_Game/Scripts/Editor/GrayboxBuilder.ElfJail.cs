@@ -90,6 +90,9 @@ namespace EvilSanta.EditorTools
             levelNet.AddComponent<TeamInventory>();
             levelNet.AddComponent<JailSystem>().Configure(jail.Door, jail.Spots, jail.FreedSpot);
             levelNet.AddComponent<SaveSystem>();
+            levelNet.AddComponent<DevTools>().Configure(BuildDevTeleports(level), jail.CellDoor, exitDoor, key,
+                WakeSpots(level, "Wake Spots (dev skip)", 180f,
+                    new Vector2(-0.6f, -11.3f), new Vector2(0.6f, -11.3f), new Vector2(-0.6f, -11.9f), new Vector2(0.6f, -11.9f)));
 
             SetupCamera(spawns[0]);
             SetupNetworking(elfPrefab);
@@ -107,6 +110,23 @@ namespace EvilSanta.EditorTools
             AssetDatabase.SaveAssets();
             Debug.Log("[Evil Santa] Level 1 - Elf Jail + Great Hall built. Press Play and pick Host LAN (or Host online). " +
                       "For a second elf, turn on Player 2 in Window > Multiplayer > Multiplayer Play Mode and pick Join LAN there.");
+        }
+
+        /// <summary>Teleport targets for the dev menu (F1). Editor and Development builds only use them.</summary>
+        static Transform BuildDevTeleports(Transform level)
+        {
+            var root = Empty("Dev Teleports", level, Vector3.zero);
+            void T(string name, float x, float z, float yaw) => Empty(name, root, new Vector3(x, 0.05f, z), yaw);
+            T("Jail: outside your cell", -3.7f, 2.95f, 180f);
+            T("Jail: key sideboard (boost spot)", 3.55f, 0.5f, 90f);
+            T("Jail: outside the holding cell", 0.3f, 2.7f, 180f);
+            T("Great Hall: mouse hole", 0f, -11.3f, 180f);
+            T("Great Hall: Wick's Hideout panel", -6f, -10.9f, 0f);
+            T("Wick's Hideout (inside)", -6.2f, -8.4f, 0f);
+            T("Great Hall: great door", 0f, -38.3f, 180f);
+            T("Great Hall: west wing doors", -10.8f, -24f, 270f);
+            T("Great Hall: east wing doors", 10.8f, -24f, 90f);
+            return root;
         }
 
         // ---------------------------------------------------------------- room
@@ -166,6 +186,7 @@ namespace EvilSanta.EditorTools
 
         struct JailParts
         {
+            public LockedDoor CellDoor;
             public HoldingCellDoor Door;
             public Transform[] Spots;
             public Transform FreedSpot;
@@ -204,7 +225,8 @@ namespace EvilSanta.EditorTools
             doorCol.transform.SetParent(hinge, false);
             doorCol.center = new Vector3(doorW * 0.5f, BarHeight * 0.5f, 0f);
             doorCol.size = new Vector3(doorW, BarHeight, 0.06f);
-            AddNet<LockedDoor>(hinge).Configure(
+            LockedDoor cellDoor = AddNet<LockedDoor>(hinge);
+            cellDoor.Configure(
                 ItemIds.LockpickPart, 2, consumeItems: true, holdSeconds: 2.5f,
                 actionPrompt: "Pick the lock",
                 lockedPrompt: "Cell door (locked)",
@@ -266,7 +288,7 @@ namespace EvilSanta.EditorTools
             };
             Transform freed = Empty("Freed Spot (outside holding cell)", cells, new Vector3(0.3f, 0.05f, 2.7f));
             freed.rotation = Quaternion.Euler(0f, 180f, 0f);
-            jail = new JailParts { Door = holdDoor, Spots = jailSpots, FreedSpot = freed };
+            jail = new JailParts { CellDoor = cellDoor, Door = holdDoor, Spots = jailSpots, FreedSpot = freed };
 
             // Scratched into the holding cell floor by everyone who's waited in there.
             Block("Tally Marks", b, new Vector3(-1.75f, 0.002f, 3.6f), new Vector3(0.3f, 0.004f, 0.12f), mats.DustCream,

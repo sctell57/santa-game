@@ -49,6 +49,10 @@ namespace EvilSanta.Player
         public ElfCameraRig CameraRig => cameraRig;
         /// <summary>A bracing teammate is close enough to jump off (null if not).</summary>
         public ElfNetwork Booster { get; private set; }
+        /// <summary>True while you can jump off a bracing teammate (or the dev-tools dummy).</summary>
+        public bool HasBooster => Booster != null || dummyBooster != null;
+        public string BoosterName => Booster != null ? Booster.DisplayName : dummyBooster != null ? "the practice dummy" : "";
+        DummyBracer dummyBooster;
 
         void Awake()
         {
@@ -99,7 +103,8 @@ namespace EvilSanta.Player
             // --- Co-op boost: brace (stand still, hands cupped) or look for a bracing friend ---
             bool bracing = cmd.BraceHeld && IsGrounded && (grabber == null || grabber.Held == null);
             if (net != null) net.SetBracing(bracing);
-            Booster = bracing ? null : FindBooster();
+            dummyBooster = null;
+            Booster = bracing ? null : FindBooster(out dummyBooster);
             if (bracing) lastJumpPressTime = float.NegativeInfinity;
 
             // --- Horizontal movement, relative to the camera heading ---
@@ -130,11 +135,11 @@ namespace EvilSanta.Player
             bool canJump = now - lastGroundedTime <= tuning.coyoteTime;
             if (jumpBuffered && canJump)
             {
-                ElfNetwork booster = IsGrounded ? Booster : null;
-                float height = booster != null ? tuning.boostJumpHeight : tuning.jumpHeight;
+                bool booster = IsGrounded && HasBooster;
+                float height = booster ? tuning.boostJumpHeight : tuning.jumpHeight;
                 float jumpVelocity = Mathf.Sqrt(2f * -Physics.gravity.y * height);
                 body.AddForce(Vector3.up * (jumpVelocity - body.linearVelocity.y), ForceMode.VelocityChange);
-                if (booster != null)
+                if (booster)
                 {
                     Vector3 forward = cameraRig != null ? cameraRig.FlatForward : transform.forward;
                     body.AddForce(forward * tuning.boostForwardSpeed, ForceMode.VelocityChange);
@@ -199,7 +204,7 @@ namespace EvilSanta.Player
             string jump = input.UsingGamepad ? "[A]" : "[Space]";
             string brace = input.UsingGamepad ? "[B]" : "[C]";
             if (net.IsBracing) LevelHud.SetHint("Bracing. A teammate can jump off your hands. Let go to stand up.");
-            else if (Booster != null) LevelHud.SetHint($"{jump}  Jump off {Booster.DisplayName}'s hands for a boost");
+            else if (HasBooster) LevelHud.SetHint($"{jump}  Jump off {BoosterName}'s hands for a boost");
             else if (IsGrounded && NearTeammate()) LevelHud.SetHint($"Hold {brace}  Brace so a teammate can jump off you");
         }
 
@@ -212,9 +217,10 @@ namespace EvilSanta.Player
             return false;
         }
 
-        /// <summary>A bracing teammate you're standing on or right next to.</summary>
-        ElfNetwork FindBooster()
+        /// <summary>A bracing teammate you're standing on or right next to (or the dev-tools practice dummy).</summary>
+        ElfNetwork FindBooster(out DummyBracer dummy)
         {
+            dummy = null;
             if (!IsGrounded || net == null) return null;
             Vector3 feet = body.position;
             int count = Physics.OverlapSphereNonAlloc(feet + Vector3.up * 0.2f, tuning.boostRadius, boostOverlap,
@@ -222,9 +228,12 @@ namespace EvilSanta.Player
             for (int i = 0; i < count; i++)
             {
                 Rigidbody rb = boostOverlap[i].attachedRigidbody;
-                if (rb == null || rb == body || !rb.TryGetComponent(out ElfNetwork other) || !other.IsBracing) continue;
+                if (rb == null || rb == body) continue;
                 float up = feet.y - rb.position.y; // 0 = side by side, about 0.35 = standing on them
                 if (up < -0.15f || up > 0.6f) continue;
+                if (rb.TryGetComponent(out DummyBracer d)) { dummy = d; continue; } // a real teammate wins
+                if (!rb.TryGetComponent(out ElfNetwork other) || !other.IsBracing) continue;
+                dummy = null;
                 return other;
             }
             return null;

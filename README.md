@@ -89,6 +89,13 @@ Built from Stephen's drawing by **Evil Santa > 2. Build Level 1 - Elf Jail + Gre
 
 The guard walks a fixed patrol, comes to look at noises within about 6 m, and catches you if he sees you in his cone (about 4.5 m, shown by his cold "vision" light) or bumps into you. He watches every elf. Caught means the holding cell (see Jail rescue below). If you grab the key before reading the record, the guard comes in then instead, so he always shows up before you leave.
 
+## Dev tools (editor and Development builds only)
+
+- **F1: dev menu.** Teleport your own elf (jail spots, the boost sideboard, Great Hall, Wick's Hideout, great door, wing doors). Skip the jail: opens the cell and the little door and hands out the key and flashlights. Get yourself caught, free everyone in the cells, and pick where **every Play starts** (remembered; anything other than "The cell" skips the jail automatically).
+- **F2: practice dummy.** Drops an always-bracing elf in front of you so you can test the boost alone. Press F2 again to remove it. Only you see it.
+
+The menu frees the mouse while it's open. Scripts: `Level/DevTools`, `Player/DummyBracer`.
+
 ## Jail rescue, save points and team wipes
 
 From the design doc's "Death, rescue and save points". Getting caught never ends the run.
