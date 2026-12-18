@@ -21,7 +21,10 @@ namespace EvilSanta.EditorTools
     ///      Putting the record down makes the little door's bells jingle and a guard elf walks in.
     ///   4. A tall sideboard on the right, under the moonlit window, with the key on top.
     ///      Co-op only: one elf braces, another jumps off their hands (the boost).
-    ///   5. The key opens the little elf door in the big door, bottom centre: the way out.
+    ///   5. The key opens the little elf door in the big door, bottom centre: the way out, through a
+    ///      crawlspace and a mouse hole into the Great Hall (GrayboxBuilder.GreatHall.cs).
+    /// Jail rescue: the cell next to yours is the holding cell. Caught elves wake up in it and the team
+    /// has to come back and lift the latch (JailSystem). Wick's first candle, outside your cell, is a save point.
     /// Co-op for 2-4 elves: every player spawns in the cell; level state (doors, pickups, toys,
     /// guard, team pockets) is synced by Netcode. Design rule: every level has moments that need a friend.
     /// </summary>
@@ -33,11 +36,11 @@ namespace EvilSanta.EditorTools
         const float HalfX = 5f, HalfZ = 6f, Ceiling = 3f, Wall = 0.3f;
         const float CellFrontZ = 3.2f, BarHeight = 1.3f;
 
-        [MenuItem("Evil Santa/2. Build Level 1 - Elf Jail", priority = 10)]
+        [MenuItem("Evil Santa/2. Build Level 1 - Elf Jail + Great Hall", priority = 10)]
         public static void BuildElfJail()
         {
             if (File.Exists(JailScenePath) &&
-                !EditorUtility.DisplayDialog("Rebuild Level 1 - Elf Jail?",
+                !EditorUtility.DisplayDialog("Rebuild Level 1 - Elf Jail + Great Hall?",
                     "This replaces Level_01_ElfJail, the Elf/Present prefabs and the NetworkManager in the scene. Your Volume profiles are kept, and so is ElfTuning unless it still has the old 1.1 m elf numbers.",
                     "Rebuild", "Cancel"))
                 return;
@@ -59,13 +62,14 @@ namespace EvilSanta.EditorTools
 
             var level = new GameObject("Level").transform;
             BuildRoomShell(level, mats);
-            Pose[] spawns = BuildCells(level, mats);
+            Pose[] spawns = BuildCells(level, mats, out JailParts jail);
             BuildToyField(level, mats, phys);
             ReadableRecord record = BuildRecordTable(level, mats);
             ItemPickup key = BuildKeySideboard(level, mats);
             LockedDoor exitDoor = BuildExitDoor(level, mats);
             BuildSetDressing(level, mats);
             GuardElf guard = BuildGuard(level, mats);
+            BuildGreatHall(level, mats);
 
             var entrance = new GameObject("Guard Entrance (record or key triggers the guard)").AddComponent<GuardEntrance>();
             entrance.Configure(record, key, exitDoor, guard);
@@ -84,6 +88,8 @@ namespace EvilSanta.EditorTools
             levelNet.AddComponent<NetworkObject>();
             levelNet.AddComponent<LevelNet>();
             levelNet.AddComponent<TeamInventory>();
+            levelNet.AddComponent<JailSystem>().Configure(jail.Door, jail.Spots, jail.FreedSpot);
+            levelNet.AddComponent<SaveSystem>();
 
             SetupCamera(spawns[0]);
             SetupNetworking(elfPrefab);
@@ -99,7 +105,7 @@ namespace EvilSanta.EditorTools
             RefreshSceneNetworkIds(scene, JailScenePath);
             AddSceneToBuild(JailScenePath);
             AssetDatabase.SaveAssets();
-            Debug.Log("[Evil Santa] Level 1 - Elf Jail built. Press Play and pick Host LAN (or Host online). " +
+            Debug.Log("[Evil Santa] Level 1 - Elf Jail + Great Hall built. Press Play and pick Host LAN (or Host online). " +
                       "For a second elf, turn on Player 2 in Window > Multiplayer > Multiplayer Play Mode and pick Join LAN there.");
         }
 
@@ -150,21 +156,26 @@ namespace EvilSanta.EditorTools
             Block("Ceiling", hall, new Vector3(0f, 1.05f, 0f), new Vector3(1.4f, 0.1f, 1.4f), mats.RoomShadow);
             Block("Wall L", hall, new Vector3(-0.65f, 0.5f, 0f), new Vector3(0.1f, 1f, 1.4f), mats.RoomShadow);
             Block("Wall R", hall, new Vector3(0.65f, 0.5f, 0f), new Vector3(0.1f, 1f, 1.4f), mats.RoomShadow);
-            Block("Wall End", hall, new Vector3(0f, 0.5f, -0.75f), new Vector3(1.4f, 1f, 0.1f), mats.RoomShadow);
-
-            var exit = new GameObject("Level Exit").AddComponent<BoxCollider>();
-            exit.transform.SetParent(hall, false);
-            exit.transform.localPosition = new Vector3(0f, 0.4f, -0.35f);
-            exit.size = new Vector3(1.2f, 0.8f, 0.5f);
-            exit.isTrigger = true;
-            AddNet<LevelExit>(exit).Configure(
-                "You all escaped the first room!\n<size=28>End of the graybox. The rest of the house is waiting.</size>");
+            // End wall has an elf-sized gap (x -0.3..0.3): the passage to the Great Hall's mouse hole.
+            Block("Wall End L", hall, new Vector3(-0.475f, 0.5f, -0.75f), new Vector3(0.35f, 1f, 0.1f), mats.RoomShadow);
+            Block("Wall End R", hall, new Vector3(0.475f, 0.5f, -0.75f), new Vector3(0.35f, 1f, 0.1f), mats.RoomShadow);
+            Block("Wall End Header", hall, new Vector3(0f, 0.9f, -0.75f), new Vector3(0.6f, 0.2f, 0.1f), mats.RoomShadow);
         }
 
         // ---------------------------------------------------------------- 1. cells
 
-        /// <summary>Two barred cells along the top wall. Returns 4 player spawns inside the left one.</summary>
-        static Pose[] BuildCells(Transform level, Mats mats)
+        struct JailParts
+        {
+            public HoldingCellDoor Door;
+            public Transform[] Spots;
+            public Transform FreedSpot;
+        }
+
+        /// <summary>
+        /// Two barred cells along the top wall. Returns 4 player spawns inside the left one (yours).
+        /// The right one is the holding cell: caught elves wake up in it (JailSystem).
+        /// </summary>
+        static Pose[] BuildCells(Transform level, Mats mats, out JailParts jail)
         {
             var cells = Empty("Cells", level, Vector3.zero);
             const float doorX = -4f, doorW = 0.6f;
@@ -173,7 +184,9 @@ namespace EvilSanta.EditorTools
             BarLine(cells, "Cell A Front L", new Vector3(-HalfX, 0f, CellFrontZ), new Vector3(doorX, 0f, CellFrontZ), mats.Iron);
             BarLine(cells, "Cell A Front R", new Vector3(doorX + doorW, 0f, CellFrontZ), new Vector3(-2f, 0f, CellFrontZ), mats.Iron);
             BarLine(cells, "Cell A|B Side", new Vector3(-2f, 0f, CellFrontZ), new Vector3(-2f, 0f, HalfZ), mats.Iron);
-            BarLine(cells, "Cell B Front", new Vector3(-2f, 0f, CellFrontZ), new Vector3(1f, 0f, CellFrontZ), mats.Iron);
+            const float holdDoorX = -0.6f;
+            BarLine(cells, "Cell B Front L", new Vector3(-2f, 0f, CellFrontZ), new Vector3(holdDoorX, 0f, CellFrontZ), mats.Iron);
+            BarLine(cells, "Cell B Front R", new Vector3(holdDoorX + doorW, 0f, CellFrontZ), new Vector3(1f, 0f, CellFrontZ), mats.Iron);
             BarLine(cells, "Cell B Side", new Vector3(1f, 0f, CellFrontZ), new Vector3(1f, 0f, HalfZ), mats.Iron);
             float lidZ = (CellFrontZ + HalfZ) * 0.5f, lidD = HalfZ - CellFrontZ;
             Block("Cell A Lid", cells, new Vector3(-3.5f, BarHeight + 0.03f, lidZ), new Vector3(3f, 0.06f, lidD), mats.Iron, castShadows: false);
@@ -218,7 +231,46 @@ namespace EvilSanta.EditorTools
             var b = Empty("Cell B Contents", cells, Vector3.zero);
             SlumpedElf(b, "Slumped Elf", new Vector3(-1.4f, 0f, 5.72f), 180f, ElfPose.Sitting, mats);
             SlumpedElf(b, "Lying Elf", new Vector3(0.25f, 0f, 4.5f), -30f, ElfPose.Lying, mats);
-            SlumpedElf(b, "Staring Elf", new Vector3(-0.4f, 0f, 3.42f), 180f, ElfPose.Standing, mats);
+            SlumpedElf(b, "Staring Elf", new Vector3(0.55f, 0f, 3.42f), 180f, ElfPose.Standing, mats);
+
+            // The holding cell door. Swings out into the room so it never shoves the elves inside.
+            var holdHinge = Empty("Holding Cell Door", cells, new Vector3(holdDoorX, 0f, CellFrontZ));
+            for (int i = 0; i < 6; i++)
+                Block("Bar", holdHinge, new Vector3(0.05f + i * 0.1f, BarHeight * 0.5f, 0f), new Vector3(0.03f, BarHeight, 0.03f), mats.Iron,
+                      collider: false, isStatic: false);
+            Block("Rail Top", holdHinge, new Vector3(doorW * 0.5f, BarHeight - 0.03f, 0f), new Vector3(doorW, 0.05f, 0.05f), mats.Iron, collider: false, isStatic: false);
+            Block("Rail Low", holdHinge, new Vector3(doorW * 0.5f, 0.06f, 0f), new Vector3(doorW, 0.05f, 0.05f), mats.Iron, collider: false, isStatic: false);
+            Block("Latch (outside)", holdHinge, new Vector3(doorW - 0.07f, 0.45f, -0.05f), new Vector3(0.12f, 0.04f, 0.05f), mats.Coal, collider: false, isStatic: false);
+            var holdCol = new GameObject("Collider").AddComponent<BoxCollider>();
+            holdCol.transform.SetParent(holdHinge, false);
+            holdCol.center = new Vector3(doorW * 0.5f, BarHeight * 0.5f, 0f);
+            holdCol.size = new Vector3(doorW, BarHeight, 0.06f);
+            var holdDoor = AddNet<HoldingCellDoor>(holdHinge);
+            holdDoor.Configure("", 1, consumeItems: false, holdSeconds: 1.5f,
+                actionPrompt: "Lift the latch", lockedPrompt: "Holding cell", lockedMessage: "", openedMessage: "",
+                openAngle: 100f);
+            holdDoor.ConfigureSave(false);
+            holdDoor.ConfigureCell(latchSeconds: 1.5f, latchSecondsPerLevel: 1.25f, soloPins: 12, secondsPerPin: 15f);
+
+            var holdSpots = Empty("Holding Cell Wake Spots", cells, Vector3.zero);
+            Transform Spot(string n, float x, float z)
+            {
+                Transform t = Empty(n, holdSpots, new Vector3(x, 0.05f, z));
+                t.rotation = Quaternion.Euler(0f, 180f, 0f); // facing the door
+                return t;
+            }
+            Transform[] jailSpots =
+            {
+                Spot("Wake Elf 1", -1.3f, 3.8f), Spot("Wake Elf 2", -0.7f, 4.2f),
+                Spot("Wake Elf 3", -1.5f, 4.6f), Spot("Wake Elf 4", -0.6f, 5.0f),
+            };
+            Transform freed = Empty("Freed Spot (outside holding cell)", cells, new Vector3(0.3f, 0.05f, 2.7f));
+            freed.rotation = Quaternion.Euler(0f, 180f, 0f);
+            jail = new JailParts { Door = holdDoor, Spots = jailSpots, FreedSpot = freed };
+
+            // Scratched into the holding cell floor by everyone who's waited in there.
+            Block("Tally Marks", b, new Vector3(-1.75f, 0.002f, 3.6f), new Vector3(0.3f, 0.004f, 0.12f), mats.DustCream,
+                  collider: false, castShadows: false);
 
             // A bare bulb hanging over the cells: the room's bright spot, and its one flickering light.
             var lamp = Empty("Bare Bulb", level, new Vector3(-2f, 0f, 2.9f));
@@ -226,6 +278,22 @@ namespace EvilSanta.EditorTools
             var bulb = Part(PrimitiveType.Sphere, "Bulb", lamp, new Vector3(0f, 2.27f, 0f), Vector3.one * 0.09f, mats.Candle, castShadows: false);
             var light = PointLight("Bulb Light", lamp, new Vector3(0f, 2.17f, 0f), Candlelight, 2.2f, 5.5f, shadows: true);
             light.gameObject.AddComponent<LightFlicker>().Configure(bulb.GetComponent<Renderer>());
+
+            // Wick's first note, tucked under the cot, signed with a candle flame.
+            var note = Empty("Wick Note (cell)", a, new Vector3(-4.65f, 0.003f, 4.85f), -15f);
+            Part(PrimitiveType.Cube, "Paper", note, Vector3.zero, new Vector3(0.1f, 0.003f, 0.14f), mats.Paper);
+            Part(PrimitiveType.Sphere, "Candle Flame Mark", note, new Vector3(0.025f, 0.002f, -0.045f), new Vector3(0.015f, 0.002f, 0.025f), mats.Candle,
+                 castShadows: false);
+            var noteCol = note.gameObject.AddComponent<BoxCollider>();
+            noteCol.isTrigger = true;
+            noteCol.center = new Vector3(0f, 0.05f, 0f);
+            noteCol.size = new Vector3(0.22f, 0.1f, 0.26f);
+            AddNet<ReadableRecord>(note).Configure("a folded note", "a note, folded very small", WickCellNote);
+
+            // Wick's candle: a save point just outside the cell. Wake spots for a team wipe beside it.
+            BuildWickCandle(level, mats, "Wick's candle (jail)", new Vector3(-4.75f, 0f, 2.9f), "Wick's candle in the jail",
+                "A stub of candle hidden by the bars, a flame carved into the wax. It catches on the first try.",
+                new[] { new Vector2(-4.45f, 2.7f), new Vector2(-4.1f, 2.6f), new Vector2(-3.3f, 2.75f), new Vector2(-2.9f, 2.75f) }, 180f);
 
             // Checkpoint just outside the cell door, so getting caught doesn't mean picking the lock again.
             var cp = new GameObject("Checkpoint (outside cell)");
@@ -246,6 +314,14 @@ namespace EvilSanta.EditorTools
                 new Pose(new Vector3(-3.7f, 0.05f, 4.65f), facingDoor),
             };
         }
+
+        const string WickCellNote =
+            "If you're reading this, you're in the cell I was in.\n\n" +
+            "They'll tell you nobody gets out. Somebody did.\n\n" +
+            "Two of the others in here have something useful in their pockets. They won't mind. They don't mind anything any more.\n\n" +
+            "When they catch you (they will), they throw you in the cell next door. Your friends can lift that latch from outside. " +
+            "Don't leave anyone in there long.\n\n" +
+            "<i>(no name, just a small candle flame drawn in soot)</i>";
 
         /// <summary>A straight run of thin bars with top and bottom rails and one invisible collider.</summary>
         static void BarLine(Transform parent, string name, Vector3 from, Vector3 to, Material mat)
@@ -627,9 +703,27 @@ namespace EvilSanta.EditorTools
         /// </summary>
         static GuardElf BuildGuard(Transform level, Mats mats)
         {
-            var root = new GameObject("Security Guard Elf");
+            var route = Empty("Guard Route", level, Vector3.zero);
+            Transform P(string n, float x, float z) => Empty(n, route, new Vector3(x, 0f, z));
+            Transform[] entry = { P("Entry 1 (doorway)", 0f, -6.6f), P("Entry 2", 0f, -5.3f) };
+            Transform[] patrol =
+            {
+                P("Patrol A (by the door)", 0.3f, -4.6f),
+                P("Patrol B", 2.7f, -2.2f),
+                P("Patrol C (moonlight, by the key)", 2.7f, 1.4f),
+                P("Patrol D (by the cells)", 1f, 1.2f),
+                P("Patrol E", 0.9f, -1.6f),
+            };
+            return MakeGuard(level, mats, "Security Guard Elf", new Vector3(0f, 0f, -7.25f), 0f, entry, patrol, patrolFromStart: false);
+        }
+
+        /// <summary>A guard elf: visual, collider, lantern, vision light, networking and brain.</summary>
+        static GuardElf MakeGuard(Transform level, Mats mats, string name, Vector3 position, float yaw,
+                                  Transform[] entry, Transform[] patrol, bool patrolFromStart)
+        {
+            var root = new GameObject(name);
             root.transform.SetParent(level, false);
-            root.transform.SetPositionAndRotation(new Vector3(0f, 0f, -7.25f), Quaternion.identity);
+            root.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
 
             var visual = Empty("Visual", root.transform, Vector3.zero);
             visual.localScale = Vector3.one * 1.15f; // a bit bigger than you
@@ -650,25 +744,13 @@ namespace EvilSanta.EditorTools
             Light vision = SpotLight("Vision Light", root.transform, new Vector3(0f, 0.55f, 0.1f), Quaternion.Euler(12f, 0f, 0f),
                                      Moonlight, 2f, 4.5f, 76f, shadows: false);
 
-            var route = Empty("Guard Route", level, Vector3.zero);
-            Transform P(string n, float x, float z) => Empty(n, route, new Vector3(x, 0f, z));
-            Transform[] entry = { P("Entry 1 (doorway)", 0f, -6.6f), P("Entry 2", 0f, -5.3f) };
-            Transform[] patrol =
-            {
-                P("Patrol A (by the door)", 0.3f, -4.6f),
-                P("Patrol B", 2.7f, -2.2f),
-                P("Patrol C (moonlight, by the key)", 2.7f, 1.4f),
-                P("Patrol D (by the cells)", 1f, 1.2f),
-                P("Patrol E", 0.9f, -1.6f),
-            };
-
             // The host runs his brain; a server-authority NetworkTransform shows him to everyone.
             root.AddComponent<NetworkObject>();
             var nt = root.AddComponent<Unity.Netcode.Components.NetworkTransform>();
             nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
             nt.SyncRotAngleX = nt.SyncRotAngleZ = false;
             var guard = root.AddComponent<GuardElf>();
-            guard.Configure(entry, patrol, new[] { lantern, vision });
+            guard.Configure(entry, patrol, new[] { lantern, vision }, patrolFromStart);
             return guard;
         }
     }

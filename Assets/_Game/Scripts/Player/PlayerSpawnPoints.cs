@@ -17,5 +17,15 @@ namespace EvilSanta.Player
             Transform t = sp.points[Mathf.Clamp(slot, 0, int.MaxValue) % sp.points.Length];
             return new Pose(t.position, t.rotation);
         }
+
+        /// <summary>Every slot's start pose (empty if the level has none).</summary>
+        public static Pose[] All()
+        {
+            PlayerSpawnPoints sp = FindAnyObjectByType<PlayerSpawnPoints>();
+            if (sp == null) return System.Array.Empty<Pose>();
+            var poses = new Pose[sp.points.Length];
+            for (int i = 0; i < poses.Length; i++) poses[i] = new Pose(sp.points[i].position, sp.points[i].rotation);
+            return poses;
+        }
     }
 }

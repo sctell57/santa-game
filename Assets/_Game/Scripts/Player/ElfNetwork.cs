@@ -35,6 +35,7 @@ namespace EvilSanta.Player
 
         readonly NetworkVariable<int> slot = new(-1);
         readonly NetworkVariable<bool> hasFlashlight = new();
+        readonly NetworkVariable<bool> jailed = new();
         readonly NetworkVariable<bool> bracing = new(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         readonly NetworkVariable<bool> flashlightOn = new(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         readonly NetworkVariable<float> lookPitch = new(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
@@ -57,6 +58,8 @@ namespace EvilSanta.Player
         public bool HasFlashlight => hasFlashlight.Value;
         public bool FlashlightOn => flashlightOn.Value;
         public float LookPitch => lookPitch.Value;
+        /// <summary>Caught and locked in the holding cell until a teammate (or a long solo lockpick) frees them.</summary>
+        public bool IsJailed => jailed.Value;
 
         void Awake()
         {
@@ -213,10 +216,18 @@ namespace EvilSanta.Player
             it.Interact(interactor);
         }
 
-        /// <summary>Host only: the guard got this elf.</summary>
+        /// <summary>
+        /// Host only: the guard got this elf. With a JailSystem in the level they wake up in the holding
+        /// cell and the team has to come and free them; without one, back to their last checkpoint.
+        /// </summary>
         public void Catch()
         {
-            if (!IsServer) return;
+            if (!IsServer || jailed.Value) return;
+            if (JailSystem.Instance != null && JailSystem.Instance.IsSpawned)
+            {
+                JailSystem.Instance.SendToJail(this);
+                return;
+            }
             CaughtRpc();
             LevelNet.ToastAll($"The guard caught {DisplayName}!", 2.5f);
         }
@@ -227,6 +238,35 @@ namespace EvilSanta.Player
             LevelHud.Banner("CAUGHT!\nThe guard drags you back by the collar.", 2.5f);
             SetBracing(false);
             Motor.Respawn();
+        }
+
+        /// <summary>Host only. Use JailSystem rather than calling this directly.</summary>
+        public void SetJailed(bool value)
+        {
+            if (IsServer) jailed.Value = value;
+        }
+
+        /// <summary>
+        /// Host only: tell this elf's player to use a new respawn spot, and optionally go there now
+        /// (teleport). Banner and fade are optional. Movement is owner-authoritative, so the owner moves.
+        /// </summary>
+        public void SendToSpot(Vector3 position, Quaternion rotation, bool teleport, string banner = "", float fadeSeconds = 0f)
+        {
+            if (IsServer) SpotRpc(position, rotation, teleport, banner ?? "", fadeSeconds);
+        }
+
+        [Rpc(SendTo.Owner)]
+        void SpotRpc(Vector3 position, Quaternion rotation, bool teleport, string banner, float fadeSeconds)
+        {
+            Motor.SetSpawnPoint(position, rotation);
+            if (teleport)
+            {
+                SetBracing(false);
+                Motor.Respawn();
+                Motor.BindCamera(Motor.CameraRig); // face the new way
+            }
+            if (fadeSeconds > 0f) LevelHud.FadeFromBlack(fadeSeconds);
+            if (!string.IsNullOrEmpty(banner)) LevelHud.Banner(banner, 3.5f);
         }
 
         /// <summary>Host only: a toast just for this elf's player.</summary>
@@ -269,7 +309,7 @@ namespace EvilSanta.Player
             Color c = SlotColor;
             c.a = Mathf.Clamp01(1.2f - sp.z / 10f);
             tagStyle.normal.textColor = c;
-            string label = IsBracing ? $"{DisplayName}  (boost!)" : DisplayName;
+            string label = IsJailed ? $"{DisplayName}  (jailed)" : IsBracing ? $"{DisplayName}  (boost!)" : DisplayName;
             GUI.Label(new Rect(sp.x - 120f, Screen.height - sp.y - 14f, 240f, 28f), label, tagStyle);
         }
     }

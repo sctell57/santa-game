@@ -8,7 +8,7 @@ namespace EvilSanta.Level
     /// It may hold one item (for example a lockpick part, which goes in the team's pockets) or
     /// nothing but a creepy line of text. Everyone sees what was found.
     /// </summary>
-    public class Searchable : Interactable
+    public class Searchable : Interactable, ISaveState
     {
         [SerializeField] string displayName = "pockets";
         [SerializeField, Tooltip("Leave empty if there's nothing useful here.")]
@@ -31,6 +31,10 @@ namespace EvilSanta.Level
         }
 
         public override bool IsAvailable => !searched.Value;
+
+        public bool TryCaptureSave(out int state) { state = searched.Value ? 1 : 0; return true; }
+
+        public void RestoreSave(int state) => searched.Value = state == 1;
 
         public override string Prompt(ElfInteractor who) => $"Search {displayName}";
 

@@ -9,7 +9,7 @@ namespace EvilSanta.Level
     /// Flashlights are personal (one each, they go to whoever took it); everything else goes in
     /// the team's shared pockets.
     /// </summary>
-    public class ItemPickup : Interactable
+    public class ItemPickup : Interactable, ISaveState
     {
         [SerializeField] string itemId = "";
         [SerializeField] string itemName = "thing";
@@ -48,6 +48,15 @@ namespace EvilSanta.Level
         }
 
         public override bool IsAvailable => !taken.Value;
+
+        public bool TryCaptureSave(out int state) { state = taken.Value ? 1 : 0; return true; }
+
+        /// <summary>Team wipe: a pickup taken after the save comes back. (Flashlights stay with whoever has one.)</summary>
+        public void RestoreSave(int state)
+        {
+            if (Personal) return;
+            taken.Value = state == 1;
+        }
 
         public override bool CanInteract(ElfInteractor who) => !Personal || !who.Net.HasFlashlight;
 

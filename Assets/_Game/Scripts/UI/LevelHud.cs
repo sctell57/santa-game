@@ -30,6 +30,7 @@ namespace EvilSanta.UI
         Action docClosed;
 
         float noiseUntil;
+        float fadeStart, fadeUntil;
 
         GUIStyle promptStyle, toastStyle, bannerStyle, docTitleStyle, docBodyStyle, smallStyle;
         Texture2D white;
@@ -76,6 +77,14 @@ namespace EvilSanta.UI
             LevelHud h = Instance;
             h.banner = text;
             h.bannerUntil = Time.time + seconds;
+        }
+
+        /// <summary>Screen goes black, then fades back in over this many seconds (caught, team wipe).</summary>
+        public static void FadeFromBlack(float seconds)
+        {
+            LevelHud h = Instance;
+            h.fadeStart = Time.time;
+            h.fadeUntil = Time.time + Mathf.Max(0.1f, seconds);
         }
 
         public static void ShowDocument(string title, string body, string footer, Action onClosed)
@@ -133,6 +142,16 @@ namespace EvilSanta.UI
             if (me != null && me.HasFlashlight) summary = summary.Length > 0 ? summary + "   ·   Flashlight (yours)" : "Flashlight (yours)";
             if (summary.Length > 0) GUI.Label(new Rect(28, 54, 1100, 40), "Team pockets:  " + summary, smallStyle);
 
+            // Who's in the cells (jail rescue), under the pockets.
+            string jailedLine = JailSystem.StatusLine;
+            if (!string.IsNullOrEmpty(jailedLine))
+            {
+                Color old = smallStyle.normal.textColor;
+                smallStyle.normal.textColor = new Color(0.56f, 0.65f, 0.88f); // Moonlight
+                GUI.Label(new Rect(28, 88, 1100, 40), jailedLine, smallStyle);
+                smallStyle.normal.textColor = old;
+            }
+
             // NOISE flash, top centre.
             if (now < noiseUntil)
             {
@@ -167,6 +186,15 @@ namespace EvilSanta.UI
             // Co-op hint, under the prompt.
             if (hintFrame >= Time.frameCount - 1 && !string.IsNullOrEmpty(hint) && docBody == null)
                 GUI.Label(new Rect(w * 0.5f - 450, h - 186, 900, 40), hint, toastStyle);
+
+            // Fade from black (drawn under the banner so "CAUGHT" reads on black).
+            if (now < fadeUntil)
+            {
+                float t = (now - fadeStart) / Mathf.Max(0.01f, fadeUntil - fadeStart);
+                // Hold full black for the first third, then fade in.
+                float a = t < 0.33f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.33f) / 0.67f);
+                DrawRect(new Rect(0, 0, w, h), new Color(0f, 0f, 0f, a));
+            }
 
             // Banner, centre.
             if (banner != null && now < bannerUntil)
