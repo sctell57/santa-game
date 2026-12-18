@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using EvilSanta.Level;
+using EvilSanta.Player;
 using UnityEngine;
 
 namespace EvilSanta.UI
@@ -8,7 +9,8 @@ namespace EvilSanta.UI
     /// <summary>
     /// Throwaway playtest HUD (IMGUI, like ControlsHint): interaction prompt with a hold bar,
     /// short toasts, a big banner, a full-screen document (the criminal record), a NOISE flash,
-    /// and what's in your pockets. Call the static methods from anywhere.
+    /// a co-op hint line, and what's in the team's pockets. Call the static methods from anywhere;
+    /// they only touch this player's screen (LevelNet sends things to everyone).
     /// </summary>
     public class LevelHud : MonoBehaviour
     {
@@ -17,6 +19,8 @@ namespace EvilSanta.UI
         string prompt;
         float promptProgress = -1f;
         int promptFrame = -1;
+        string hint;
+        int hintFrame = -1;
 
         readonly List<(string text, float until)> toasts = new();
         string banner;
@@ -26,7 +30,6 @@ namespace EvilSanta.UI
         Action docClosed;
 
         float noiseUntil;
-        ElfInventory pockets;
 
         GUIStyle promptStyle, toastStyle, bannerStyle, docTitleStyle, docBodyStyle, smallStyle;
         Texture2D white;
@@ -50,6 +53,14 @@ namespace EvilSanta.UI
             h.prompt = text;
             h.promptProgress = progress;
             h.promptFrame = Time.frameCount;
+        }
+
+        /// <summary>Show a smaller hint line under the prompt this frame (co-op boost tips).</summary>
+        public static void SetHint(string text)
+        {
+            LevelHud h = Instance;
+            h.hint = text;
+            h.hintFrame = Time.frameCount;
         }
 
         public static void Toast(string text, float seconds = 3f)
@@ -85,11 +96,11 @@ namespace EvilSanta.UI
             closed?.Invoke();
         }
 
-        void OnEnable() => NoiseSystem.Heard += OnNoise;
-        void OnDisable() => NoiseSystem.Heard -= OnNoise;
+        void OnEnable() => NoiseSystem.Feedback += OnNoise;
+        void OnDisable() => NoiseSystem.Feedback -= OnNoise;
         void OnDestroy() { if (white != null) Destroy(white); }
 
-        void OnNoise(NoiseEvent e) => noiseUntil = Time.time + 0.7f;
+        void OnNoise(Vector3 _) => noiseUntil = Time.time + 0.7f;
 
         void OnGUI()
         {
@@ -109,13 +120,18 @@ namespace EvilSanta.UI
                          aiming ? new Color(1f, 0.71f, 0.35f, 0.95f) : new Color(0.95f, 0.9f, 0.81f, 0.5f));
             }
 
-            // Pockets, top left.
-            if (pockets == null) pockets = FindAnyObjectByType<ElfInventory>();
-            if (pockets != null)
+            // Who you are and the team's pockets, top left.
+            ElfNetwork me = ElfNetwork.Local;
+            if (me != null && me.Slot >= 0)
             {
-                string summary = pockets.Summary();
-                if (summary.Length > 0) GUI.Label(new Rect(28, 20, 900, 40), "Pockets:  " + summary, smallStyle);
+                Color old = smallStyle.normal.textColor;
+                smallStyle.normal.textColor = me.SlotColor;
+                GUI.Label(new Rect(28, 20, 400, 34), $"You are {me.DisplayName}", smallStyle);
+                smallStyle.normal.textColor = old;
             }
+            string summary = TeamInventory.Summary();
+            if (me != null && me.HasFlashlight) summary = summary.Length > 0 ? summary + "   ·   Flashlight (yours)" : "Flashlight (yours)";
+            if (summary.Length > 0) GUI.Label(new Rect(28, 54, 1100, 40), "Team pockets:  " + summary, smallStyle);
 
             // NOISE flash, top centre.
             if (now < noiseUntil)
@@ -148,6 +164,10 @@ namespace EvilSanta.UI
                 }
             }
 
+            // Co-op hint, under the prompt.
+            if (hintFrame >= Time.frameCount - 1 && !string.IsNullOrEmpty(hint) && docBody == null)
+                GUI.Label(new Rect(w * 0.5f - 450, h - 186, 900, 40), hint, toastStyle);
+
             // Banner, centre.
             if (banner != null && now < bannerUntil)
                 GUI.Label(new Rect(0, h * 0.5f - 140, w, 200), banner, bannerStyle);
@@ -174,7 +194,7 @@ namespace EvilSanta.UI
             var ink = new Color(0.118f, 0.133f, 0.208f); // Ink #1E2235
             promptStyle = new GUIStyle(GUI.skin.box) { fontSize = 26, alignment = TextAnchor.MiddleCenter };
             promptStyle.normal.textColor = Color.white;
-            toastStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            toastStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, wordWrap = true, richText = true };
             toastStyle.normal.textColor = new Color(0.95f, 0.9f, 0.81f);
             bannerStyle = new GUIStyle(GUI.skin.label) { fontSize = 52, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             bannerStyle.normal.textColor = new Color(1f, 0.71f, 0.35f);

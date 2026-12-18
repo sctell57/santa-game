@@ -1,20 +1,26 @@
 using System;
-using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace EvilSanta.Level
 {
-    /// <summary>Press Interact to put an item in your pockets (key, flashlight). The object disappears.</summary>
+    /// <summary>
+    /// Press Interact to take something (key, flashlight). The object disappears for everyone.
+    /// Flashlights are personal (one each, they go to whoever took it); everything else goes in
+    /// the team's shared pockets.
+    /// </summary>
     public class ItemPickup : Interactable
     {
         [SerializeField] string itemId = "";
         [SerializeField] string itemName = "thing";
         [SerializeField, TextArea] string message = "";
 
-        bool taken;
+        readonly NetworkVariable<bool> taken = new();
 
-        /// <summary>Fired once, when an elf takes this.</summary>
+        /// <summary>Fired once, on the host, when an elf takes this.</summary>
         public event Action<ElfInteractor> Taken;
+
+        bool Personal => itemId == ItemIds.Flashlight;
 
         /// <summary>Used by the level builder.</summary>
         public void Configure(string itemId, string itemName, string message)
@@ -24,19 +30,49 @@ namespace EvilSanta.Level
             this.message = message;
         }
 
-        public override bool IsAvailable => !taken;
+        public override void OnNetworkSpawn()
+        {
+            taken.OnValueChanged += OnTakenChanged;
+            SetVisible(!taken.Value);
+        }
+
+        public override void OnNetworkDespawn() => taken.OnValueChanged -= OnTakenChanged;
+
+        void OnTakenChanged(bool _, bool now) => SetVisible(!now);
+
+        /// <summary>Hidden rather than deactivated: switching off a networked object breaks it.</summary>
+        void SetVisible(bool visible)
+        {
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
+            foreach (Collider c in GetComponentsInChildren<Collider>(true)) c.enabled = visible;
+        }
+
+        public override bool IsAvailable => !taken.Value;
+
+        public override bool CanInteract(ElfInteractor who) => !Personal || !who.Net.HasFlashlight;
+
+        public override string BlockedMessage(ElfInteractor who) => $"You already have a {itemName.ToLowerInvariant()}. Leave it for a friend.";
 
         public override string Prompt(ElfInteractor who) => $"Take {itemName}";
 
         public override void Interact(ElfInteractor who)
         {
-            if (taken) return;
-            taken = true;
-            who.Inventory.Add(itemId, itemName);
-            ProceduralSfx.Play(ProceduralSfx.Pickup, transform.position, 0.7f);
-            LevelHud.Toast(string.IsNullOrEmpty(message) ? $"Took the {itemName}." : message, 4.5f);
+            if (taken.Value) return;
+            taken.Value = true;
+            string text = string.IsNullOrEmpty(message) ? $"Took the {itemName}." : message;
+            if (Personal)
+            {
+                who.Net.GiveFlashlight();
+                who.Net.ToastOwner(text, 4.5f);
+                LevelNet.SfxAll(Sfx.Pickup, transform.position, 0.7f);
+            }
+            else
+            {
+                TeamInventory.Add(itemId, itemName);
+                LevelNet.SfxAll(Sfx.Pickup, transform.position, 0.7f);
+                LevelNet.ToastAll($"{who.Net.DisplayName}: {text}", 4.5f);
+            }
             Taken?.Invoke(who);
-            gameObject.SetActive(false);
         }
     }
 }

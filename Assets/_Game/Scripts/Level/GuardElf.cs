@@ -1,6 +1,6 @@
 using System;
 using EvilSanta.Player;
-using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace EvilSanta.Level
@@ -14,9 +14,12 @@ namespace EvilSanta.Level
     /// kinematic Rigidbody just follows), so keep routes clear of furniture. If he makes no progress
     /// for a while he skips to the next point and says so in the Console. Swap for a NavMeshAgent
     /// once the AI Navigation package is in.
+    ///
+    /// Online: the brain runs on the host only. A NetworkTransform sends his position to everyone,
+    /// and his lights follow a synced on/off value. He watches every player's elf.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
-    public class GuardElf : MonoBehaviour
+    public class GuardElf : NetworkBehaviour
     {
         public enum State { Offstage, Entering, Patrol, Investigate }
 
@@ -49,7 +52,8 @@ namespace EvilSanta.Level
         float graceUntil;
         bool arrivedAtNoise;
         Vector3 noisePosition;
-        ElfMotor[] elves = Array.Empty<ElfMotor>();
+        ElfNetwork[] elves = Array.Empty<ElfNetwork>();
+        readonly NetworkVariable<bool> lightsOn = new();
         float nextElfRefresh;
         Vector3 progressCheckPos;
         float progressCheckTime;
@@ -73,15 +77,26 @@ namespace EvilSanta.Level
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
             body.interpolation = RigidbodyInterpolation.None; // we move the transform ourselves
-            SetLights(false);
+            ApplyLights(false);
         }
+
+        public override void OnNetworkSpawn()
+        {
+            lightsOn.OnValueChanged += OnLightsChanged;
+            ApplyLights(lightsOn.Value);
+        }
+
+        public override void OnNetworkDespawn() => lightsOn.OnValueChanged -= OnLightsChanged;
+
+        void OnLightsChanged(bool _, bool on) => ApplyLights(on);
 
         void OnEnable() => NoiseSystem.Heard += OnNoise;
         void OnDisable() => NoiseSystem.Heard -= OnNoise;
 
+        /// <summary>Host only.</summary>
         public void BeginEntrance()
         {
-            if (state != State.Offstage) return;
+            if (!IsServer || state != State.Offstage) return;
             SetLights(true);
             index = 0;
             SetState(entryPath.Length > 0 ? State.Entering : State.Patrol);
@@ -90,18 +105,18 @@ namespace EvilSanta.Level
 
         void OnNoise(NoiseEvent e)
         {
-            if (state != State.Patrol && state != State.Investigate) return;
+            if (!IsServer || (state != State.Patrol && state != State.Investigate)) return;
             if ((e.Position - transform.position).sqrMagnitude > e.Radius * e.Radius * hearing * hearing) return;
             bool wasCalm = state == State.Patrol;
             noisePosition = e.Position;
             arrivedAtNoise = false;
             SetState(State.Investigate);
-            if (wasCalm) LevelHud.Toast("The guard heard that...", 2f);
+            if (wasCalm) LevelNet.ToastAll("The guard heard that...", 2f);
         }
 
         void Update()
         {
-            if (state == State.Offstage) return;
+            if (!IsServer || state == State.Offstage) return;
             float now = Time.time;
             float dt = Time.deltaTime;
 
@@ -217,20 +232,22 @@ namespace EvilSanta.Level
         {
             if (now >= nextElfRefresh)
             {
-                elves = FindObjectsByType<ElfMotor>(FindObjectsSortMode.None);
-                nextElfRefresh = now + 2f;
+                elves = FindObjectsByType<ElfNetwork>(FindObjectsSortMode.None);
+                nextElfRefresh = now + 1f;
             }
 
             Vector3 eye = transform.position + Vector3.up * eyeHeight;
             Vector3 forward = transform.forward;
-            foreach (ElfMotor elf in elves)
+            foreach (ElfNetwork elf in elves)
             {
-                if (elf == null) continue;
-                Vector3 target = elf.Body.position + Vector3.up * 0.3f;
+                if (elf == null || !elf.IsSpawned) continue;
+                // Transform, not Rigidbody: other players' elves are moved by their NetworkTransform.
+                Vector3 elfPos = elf.transform.position;
+                Vector3 target = elfPos + Vector3.up * 0.3f;
                 Vector3 to = target - eye;
                 float distance = to.magnitude;
 
-                Vector3 flat = elf.Body.position - transform.position;
+                Vector3 flat = elfPos - transform.position;
                 float height = flat.y;
                 flat.y = 0f;
                 if (flat.magnitude <= catchDistance + 0.15f && Mathf.Abs(height) < 0.4f) { Catch(elf, now); return; }
@@ -238,23 +255,28 @@ namespace EvilSanta.Level
                 if (distance > viewDistance) continue;
                 if (Vector3.Angle(forward, to) > viewHalfAngle) continue;
                 if (Physics.Raycast(eye, to / distance, out RaycastHit hit, distance, Physics.DefaultRaycastLayers,
-                                    QueryTriggerInteraction.Ignore) && hit.rigidbody != elf.Body)
+                                    QueryTriggerInteraction.Ignore) && hit.rigidbody != elf.Motor.Body)
                     continue; // something's in the way
                 Catch(elf, now);
                 return;
             }
         }
 
-        void Catch(ElfMotor elf, float now)
+        void Catch(ElfNetwork elf, float now)
         {
             graceUntil = now + graceSeconds;
-            ProceduralSfx.Play(ProceduralSfx.Jingle, transform.position, 0.8f, 0.6f);
-            LevelHud.Banner("CAUGHT!\nThe guard drags you back by the collar.", 2.5f);
-            elf.Respawn();
+            LevelNet.SfxAll(Sfx.Jingle, transform.position, 0.8f, 0.6f);
+            elf.Catch();
             if (state == State.Investigate) { SetState(State.Patrol); index = NearestPatrolPoint(); }
         }
 
         void SetLights(bool on)
+        {
+            if (IsServer) lightsOn.Value = on;
+            ApplyLights(on);
+        }
+
+        void ApplyLights(bool on)
         {
             foreach (Light l in lights) if (l != null) l.enabled = on;
         }

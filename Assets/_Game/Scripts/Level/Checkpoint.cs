@@ -5,7 +5,8 @@ using UnityEngine;
 namespace EvilSanta.Level
 {
     /// <summary>
-    /// Trigger volume: elves who walk in respawn here from now on (falling, R, getting caught).
+    /// Trigger volume: your elf respawns here from now on (falling, R, getting caught).
+    /// Each player tracks their own checkpoint, so a friend reaching it doesn't move you.
     /// The spawn point is this transform's position and facing.
     /// </summary>
     [RequireComponent(typeof(Collider))]
@@ -19,9 +20,8 @@ namespace EvilSanta.Level
 
         void OnTriggerEnter(Collider other)
         {
-            Rigidbody rb = other.attachedRigidbody;
-            if (rb == null || !rb.TryGetComponent(out ElfMotor motor)) return;
-            motor.SetSpawnPoint(transform.position, transform.rotation);
+            if (!ElfNetwork.IsLocalElf(other.attachedRigidbody, out ElfNetwork elf)) return;
+            elf.Motor.SetSpawnPoint(transform.position, transform.rotation);
             if (announced || string.IsNullOrEmpty(message)) return;
             announced = true;
             LevelHud.Toast(message);

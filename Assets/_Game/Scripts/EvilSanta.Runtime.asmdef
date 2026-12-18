@@ -3,7 +3,9 @@
     "rootNamespace": "EvilSanta",
     "references": [
         "Unity.InputSystem",
-        "Unity.Cinemachine"
+        "Unity.Cinemachine",
+        "Unity.Netcode.Runtime",
+        "Unity.Collections"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -13,7 +15,8 @@
     "autoReferenced": true,
     "defineConstraints": [
         "EVILSANTA_HAS_INPUT",
-        "EVILSANTA_HAS_CM3"
+        "EVILSANTA_HAS_CM3",
+        "EVILSANTA_HAS_NETCODE"
     ],
     "versionDefines": [
         {
@@ -25,6 +28,11 @@
             "name": "com.unity.cinemachine",
             "expression": "3.0.0",
             "define": "EVILSANTA_HAS_CM3"
+        },
+        {
+            "name": "com.unity.netcode.gameobjects",
+            "expression": "2.0.0",
+            "define": "EVILSANTA_HAS_NETCODE"
         }
     ],
     "noEngineReferences": false

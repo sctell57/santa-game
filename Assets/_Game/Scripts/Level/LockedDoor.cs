@@ -1,13 +1,14 @@
 using System.Collections;
-using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace EvilSanta.Level
 {
     /// <summary>
-    /// A door that swings open on its hinge (this transform) once an elf has the right item(s):
-    /// two lockpick parts for the cell, the key for the exit. Scripts can also force it open and
-    /// shut again (the guard walking in). Place this on the hinge; the door panel is a child.
+    /// A door that swings open on its hinge (this transform) once the team has the right item(s):
+    /// two lockpick parts for the cell, the key for the exit. Scripts on the host can also force it
+    /// open and shut again (the guard walking in). Place this on the hinge; the door panel is a child.
+    /// Open/closed lives on the host; every player animates the swing themselves.
     /// </summary>
     public class LockedDoor : Interactable
     {
@@ -15,9 +16,9 @@ namespace EvilSanta.Level
         [SerializeField, Min(1)] int requiredCount = 1;
         [SerializeField, Tooltip("Use up the items (lockpicks break, keys don't).")]
         bool consumeItems;
-        [SerializeField, Tooltip("Prompt when you have what it takes, e.g. \"Pick the lock\".")]
+        [SerializeField, Tooltip("Prompt when the team has what it takes, e.g. \"Pick the lock\".")]
         string actionPrompt = "Unlock door";
-        [SerializeField, Tooltip("Prompt when you don't, e.g. \"Cell door (locked)\".")]
+        [SerializeField, Tooltip("Prompt when it doesn't, e.g. \"Cell door (locked)\".")]
         string lockedPrompt = "Door (locked)";
         [SerializeField, TextArea] string lockedMessage = "It's locked.";
         [SerializeField, TextArea] string openedMessage = "";
@@ -25,13 +26,24 @@ namespace EvilSanta.Level
         float openAngle = -100f;
         [SerializeField] float swingSeconds = 0.7f;
 
+        readonly NetworkVariable<bool> open = new();
         Quaternion closedRotation;
         Coroutine swing;
         bool busy;
 
-        public bool IsOpen { get; private set; }
+        public bool IsOpen => open.Value;
+
+        Quaternion OpenRotation => closedRotation * Quaternion.Euler(0f, openAngle, 0f);
 
         void Awake() => closedRotation = transform.localRotation;
+
+        public override void OnNetworkSpawn()
+        {
+            open.OnValueChanged += OnOpenChanged;
+            if (open.Value) transform.localRotation = OpenRotation; // joined late
+        }
+
+        public override void OnNetworkDespawn() => open.OnValueChanged -= OnOpenChanged;
 
         /// <summary>Used by the level builder.</summary>
         public void Configure(string requiredItem, int requiredCount, bool consumeItems, float holdSeconds,
@@ -51,7 +63,7 @@ namespace EvilSanta.Level
 
         public override bool IsAvailable => !IsOpen && !busy;
 
-        public override bool CanInteract(ElfInteractor who) => who.Inventory.Has(requiredItem, requiredCount);
+        public override bool CanInteract(ElfInteractor who) => TeamInventory.Has(requiredItem, requiredCount);
 
         public override string Prompt(ElfInteractor who) => CanInteract(who) ? actionPrompt : lockedPrompt;
 
@@ -59,29 +71,29 @@ namespace EvilSanta.Level
 
         public override void Interact(ElfInteractor who)
         {
-            if (!CanInteract(who)) return;
-            if (consumeItems) who.Inventory.Remove(requiredItem, requiredCount);
-            ProceduralSfx.Play(ProceduralSfx.Click, transform.position, 0.9f);
-            if (!string.IsNullOrEmpty(openedMessage)) LevelHud.Toast(openedMessage, 4f);
+            if (IsOpen || !CanInteract(who)) return;
+            if (consumeItems) TeamInventory.Remove(requiredItem, requiredCount);
+            LevelNet.SfxAll(Sfx.Click, transform.position, 0.9f);
+            if (!string.IsNullOrEmpty(openedMessage)) LevelNet.ToastAll(openedMessage, 4f);
             Open();
         }
 
-        /// <summary>Swing open without a key (scripted events).</summary>
+        /// <summary>Host only: swing open without a key (scripted events).</summary>
         public void Open()
         {
-            if (IsOpen) return;
-            IsOpen = true;
-            SwingTo(closedRotation * Quaternion.Euler(0f, openAngle, 0f));
+            if (!IsServer || IsOpen) return;
+            open.Value = true;
         }
 
-        /// <summary>Swing shut. It stays locked until someone uses the item again.</summary>
+        /// <summary>Host only: swing shut. It stays locked until someone uses the item again.</summary>
         public void CloseAndLock()
         {
-            if (!IsOpen) return;
-            IsOpen = false;
-            SwingTo(closedRotation);
-            ProceduralSfx.Play(ProceduralSfx.Click, transform.position, 0.7f, 0.8f);
+            if (!IsServer || !IsOpen) return;
+            open.Value = false;
+            LevelNet.SfxAll(Sfx.Click, transform.position, 0.7f, 0.8f);
         }
+
+        void OnOpenChanged(bool _, bool nowOpen) => SwingTo(nowOpen ? OpenRotation : closedRotation);
 
         void SwingTo(Quaternion goal)
         {

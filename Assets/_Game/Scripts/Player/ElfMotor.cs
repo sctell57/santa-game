@@ -1,4 +1,6 @@
 using EvilSanta.Gameplay;
+using EvilSanta.UI;
+using Unity.Netcode.Components;
 using UnityEngine;
 
 namespace EvilSanta.Player
@@ -8,6 +10,9 @@ namespace EvilSanta.Player
     /// coyote-time jumps, snappy falls, and slippery ice via SurfaceProperties.
     /// A Rigidbody (not a CharacterController) so presents, ramps and, later,
     /// the ragdoll and NetworkRigidbody all speak the same physics.
+    /// Online, this only runs on your own elf (owner-authoritative); others are puppets.
+    /// Co-op boost: hold Brace to crouch and cup your hands; a teammate who jumps while standing on
+    /// or right next to you jumps much higher (boostJumpHeight).
     /// </summary>
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public class ElfMotor : MonoBehaviour
@@ -22,7 +27,10 @@ namespace EvilSanta.Player
         Rigidbody body;
         CapsuleCollider capsule;
         ElfGrabber grabber;
+        ElfNetwork net;
+        NetworkTransform netTransform;
         readonly RaycastHit[] hits = new RaycastHit[8];
+        readonly Collider[] boostOverlap = new Collider[16];
 
         float lastGroundedTime = float.NegativeInfinity;
         float lastJumpPressTime = float.NegativeInfinity;
@@ -39,26 +47,36 @@ namespace EvilSanta.Player
         public Rigidbody Body => body;
         public ElfTuning Tuning => tuning;
         public ElfCameraRig CameraRig => cameraRig;
+        /// <summary>A bracing teammate is close enough to jump off (null if not).</summary>
+        public ElfNetwork Booster { get; private set; }
 
         void Awake()
         {
             body = GetComponent<Rigidbody>();
             capsule = GetComponent<CapsuleCollider>();
             grabber = GetComponent<ElfGrabber>();
+            net = GetComponent<ElfNetwork>();
+            netTransform = GetComponent<NetworkTransform>();
             if (input == null) input = GetComponent<ElfInput>();
 
             body.freezeRotation = true;
             body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            // Speculative works for kinematic bodies too (other players' elves are kinematic on your screen).
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
 
             spawnPosition = transform.position;
             spawnRotation = transform.rotation;
         }
 
+        /// <summary>Point the scene's camera at this elf. Called for your own elf when it spawns.</summary>
+        public void BindCamera(ElfCameraRig rig)
+        {
+            cameraRig = rig;
+            if (cameraRig != null) cameraRig.Bind(transform, input);
+        }
+
         void Start()
         {
-            if (cameraRig == null) cameraRig = FindAnyObjectByType<ElfCameraRig>();
-            if (cameraRig != null) cameraRig.Bind(transform, input);
             if (tuning == null)
             {
                 Debug.LogWarning("[Evil Santa] ElfMotor has no ElfTuning asset; using defaults.", this);
@@ -78,9 +96,16 @@ namespace EvilSanta.Player
             ProbeGround(now);
             if (IsGrounded) lastGroundedTime = now;
 
+            // --- Co-op boost: brace (stand still, hands cupped) or look for a bracing friend ---
+            bool bracing = cmd.BraceHeld && IsGrounded && (grabber == null || grabber.Held == null);
+            if (net != null) net.SetBracing(bracing);
+            Booster = bracing ? null : FindBooster();
+            if (bracing) lastJumpPressTime = float.NegativeInfinity;
+
             // --- Horizontal movement, relative to the camera heading ---
             float yaw = cameraRig != null ? cameraRig.Yaw : transform.eulerAngles.y;
-            Vector3 wish = Quaternion.Euler(0f, yaw, 0f) * new Vector3(cmd.Move.x, 0f, cmd.Move.y);
+            Vector2 move = bracing ? Vector2.zero : cmd.Move;
+            Vector3 wish = Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.y);
             bool hasInput = wish.sqrMagnitude > 0.0025f;
 
             float speed = (cmd.Sprint ? tuning.sprintSpeed : tuning.walkSpeed) * SpeedMultiplier;
@@ -105,8 +130,16 @@ namespace EvilSanta.Player
             bool canJump = now - lastGroundedTime <= tuning.coyoteTime;
             if (jumpBuffered && canJump)
             {
-                float jumpVelocity = Mathf.Sqrt(2f * -Physics.gravity.y * tuning.jumpHeight);
+                ElfNetwork booster = IsGrounded ? Booster : null;
+                float height = booster != null ? tuning.boostJumpHeight : tuning.jumpHeight;
+                float jumpVelocity = Mathf.Sqrt(2f * -Physics.gravity.y * height);
                 body.AddForce(Vector3.up * (jumpVelocity - body.linearVelocity.y), ForceMode.VelocityChange);
+                if (booster != null)
+                {
+                    Vector3 forward = cameraRig != null ? cameraRig.FlatForward : transform.forward;
+                    body.AddForce(forward * tuning.boostForwardSpeed, ForceMode.VelocityChange);
+                    EvilSanta.Level.ProceduralSfx.Play(EvilSanta.Level.Sfx.Rustle, body.position, 0.7f, 0.8f);
+                }
                 lastJumpPressTime = float.NegativeInfinity;
                 lastGroundedTime = float.NegativeInfinity;
                 ignoreGroundUntil = now + 0.1f;
@@ -154,6 +187,47 @@ namespace EvilSanta.Player
             body.position = spawnPosition;
             body.rotation = spawnRotation;
             transform.SetPositionAndRotation(spawnPosition, spawnRotation);
+            // Teleport (not slide) on everyone else's screen too.
+            if (netTransform != null && netTransform.IsSpawned && netTransform.CanCommitToTransform)
+                netTransform.Teleport(spawnPosition, spawnRotation, transform.localScale);
+        }
+
+        void Update()
+        {
+            // Boost hints for your own elf.
+            if (net == null || !net.IsSpawned) return;
+            string jump = input.UsingGamepad ? "[A]" : "[Space]";
+            string brace = input.UsingGamepad ? "[B]" : "[C]";
+            if (net.IsBracing) LevelHud.SetHint("Bracing. A teammate can jump off your hands. Let go to stand up.");
+            else if (Booster != null) LevelHud.SetHint($"{jump}  Jump off {Booster.DisplayName}'s hands for a boost");
+            else if (IsGrounded && NearTeammate()) LevelHud.SetHint($"Hold {brace}  Brace so a teammate can jump off you");
+        }
+
+        bool NearTeammate()
+        {
+            ElfNetwork local = net;
+            foreach (ElfNetwork e in FindObjectsByType<ElfNetwork>(FindObjectsSortMode.None))
+                if (e != local && e.IsSpawned && (e.transform.position - transform.position).sqrMagnitude < 1.2f * 1.2f)
+                    return true;
+            return false;
+        }
+
+        /// <summary>A bracing teammate you're standing on or right next to.</summary>
+        ElfNetwork FindBooster()
+        {
+            if (!IsGrounded || net == null) return null;
+            Vector3 feet = body.position;
+            int count = Physics.OverlapSphereNonAlloc(feet + Vector3.up * 0.2f, tuning.boostRadius, boostOverlap,
+                                                      Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                Rigidbody rb = boostOverlap[i].attachedRigidbody;
+                if (rb == null || rb == body || !rb.TryGetComponent(out ElfNetwork other) || !other.IsBracing) continue;
+                float up = feet.y - rb.position.y; // 0 = side by side, about 0.35 = standing on them
+                if (up < -0.15f || up > 0.6f) continue;
+                return other;
+            }
+            return null;
         }
 
         void ProbeGround(float now)

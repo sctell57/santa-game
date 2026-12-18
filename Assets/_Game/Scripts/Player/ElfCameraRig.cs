@@ -32,6 +32,8 @@ namespace EvilSanta.Player
 
         /// <summary>Camera heading in degrees. Movement is relative to this.</summary>
         public float Yaw => yaw;
+        /// <summary>Camera pitch in degrees (negative looks up).</summary>
+        public float Pitch => pitch;
         public Vector3 FlatForward => Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
         /// <summary>Where the camera looks, pitch included.</summary>
         public Vector3 LookForward => Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward;
@@ -47,6 +49,7 @@ namespace EvilSanta.Player
         {
             target = newTarget;
             input = newInput;
+            if (target == null) return;
             yaw = target.eulerAngles.y;
             transform.SetPositionAndRotation(Goal(), Quaternion.Euler(pitch, yaw, 0f));
             if (firstPerson) HideOwnBody(target);

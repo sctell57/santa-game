@@ -1,11 +1,12 @@
-using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace EvilSanta.Level
 {
     /// <summary>
     /// Hold Interact to search something once: an incapacitated elf's pockets, a cot, a bucket.
-    /// It may hold one item (for example a lockpick part) or nothing but a creepy line of text.
+    /// It may hold one item (for example a lockpick part, which goes in the team's pockets) or
+    /// nothing but a creepy line of text. Everyone sees what was found.
     /// </summary>
     public class Searchable : Interactable
     {
@@ -15,7 +16,7 @@ namespace EvilSanta.Level
         [SerializeField] string itemName = "";
         [SerializeField, TextArea] string message = "Nothing useful.";
 
-        bool searched;
+        readonly NetworkVariable<bool> searched = new();
 
         void Reset() => holdDuration = 1.2f;
 
@@ -29,20 +30,21 @@ namespace EvilSanta.Level
             holdDuration = holdSeconds;
         }
 
-        public override bool IsAvailable => !searched;
+        public override bool IsAvailable => !searched.Value;
 
         public override string Prompt(ElfInteractor who) => $"Search {displayName}";
 
         public override void Interact(ElfInteractor who)
         {
-            searched = true;
+            if (searched.Value) return;
+            searched.Value = true;
             if (!string.IsNullOrEmpty(itemId))
             {
-                who.Inventory.Add(itemId, itemName);
-                ProceduralSfx.Play(ProceduralSfx.Pickup, transform.position, 0.6f);
+                TeamInventory.Add(itemId, itemName);
+                LevelNet.SfxAll(Sfx.Pickup, transform.position, 0.6f);
             }
-            else ProceduralSfx.Play(ProceduralSfx.Rustle, transform.position, 0.5f);
-            LevelHud.Toast(message, 4.5f);
+            else LevelNet.SfxAll(Sfx.Rustle, transform.position, 0.5f);
+            LevelNet.ToastAll($"{who.Net.DisplayName}: {message}", 4.5f);
         }
     }
 }

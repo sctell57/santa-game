@@ -7,7 +7,9 @@ namespace EvilSanta.Player
     /// <summary>
     /// Hold the grab button to pick up the nearest Grabbable in front of you and carry
     /// it on a soft spring (so it wobbles), release to drop, press throw to launch it
-    /// where the camera is facing. In Week 2 TryGrab becomes a request to the host.
+    /// where the camera is facing.
+    /// Online: you can only move things your machine simulates (owns). Grabbing something you don't
+    /// own asks the host for it first; holding the button keeps trying, so it's picked up a moment later.
     /// </summary>
     [RequireComponent(typeof(ElfMotor))]
     public class ElfGrabber : MonoBehaviour
@@ -70,7 +72,9 @@ namespace EvilSanta.Player
                 float score = to.magnitude - facing; // prefer close and in front
                 if (score < bestScore) { bestScore = score; best = g; }
             }
-            if (best != null) Grab(best);
+            if (best == null) return;
+            if (best.LocallySimulated) Grab(best);
+            else best.RequestOwnership();
         }
 
         void Grab(Grabbable g)
