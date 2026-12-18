@@ -49,6 +49,14 @@ namespace EvilSanta.Level
 
         public override bool IsAvailable => !taken.Value;
 
+        /// <summary>Host only, dev tools: take it for the team without anyone walking there (no Taken event).</summary>
+        public void ForceTaken()
+        {
+            if (!IsServer || taken.Value || Personal) return;
+            taken.Value = true;
+            TeamInventory.Add(itemId, itemName);
+        }
+
         public bool TryCaptureSave(out int state) { state = taken.Value ? 1 : 0; return true; }
 
         /// <summary>Team wipe: a pickup taken after the save comes back. (Flashlights stay with whoever has one.)</summary>

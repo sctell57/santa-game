@@ -95,6 +95,9 @@ namespace EvilSanta.Player
         }
         void OnDestroy() { foreach (var a in All) a.Dispose(); }
 
+        /// <summary>While true (a menu like the dev tools is open) clicking doesn't grab the mouse.</summary>
+        public static bool KeepCursorFree { get; set; }
+
         void Start() => SetCursorLocked(true);
 
         void Update()
@@ -102,7 +105,7 @@ namespace EvilSanta.Player
             TrackDevice();
 
             // Cursor: Esc frees it, clicking the game view grabs it again.
-            if (releaseCursor.WasPressedThisFrame()) SetCursorLocked(false);
+            if (releaseCursor.WasPressedThisFrame() || KeepCursorFree) { if (Cursor.lockState == CursorLockMode.Locked) SetCursorLocked(false); }
             else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
                 SetCursorLocked(true);
 
