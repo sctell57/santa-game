@@ -5,6 +5,7 @@
         "Unity.InputSystem",
         "Unity.Cinemachine",
         "Unity.Netcode.Runtime",
+        "Unity.Networking.Transport",
         "Unity.Collections"
     ],
     "includePlatforms": [],
