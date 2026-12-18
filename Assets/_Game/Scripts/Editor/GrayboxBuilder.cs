@@ -496,9 +496,10 @@ namespace EvilSanta.EditorTools
             nm.NetworkConfig.PlayerPrefab = elfPrefab;
             if (!nm.NetworkConfig.Prefabs.NetworkPrefabsLists.Contains(list))
                 nm.NetworkConfig.Prefabs.NetworkPrefabsLists.Add(list);
-            // Everyone already has the level open behind the menu, so Netcode doesn't load scenes for us.
-            // A proper lobby scene that loads levels comes with level 2.
-            nm.NetworkConfig.EnableSceneManagement = false;
+            // Scene management must stay on: with it off, joining players delete their copies of the
+            // level's networked objects (toys, doors, pickups) and expect prefabs to respawn them.
+            // With it on, a player who already has the host's level open reuses those objects.
+            nm.NetworkConfig.EnableSceneManagement = true;
             nm.NetworkConfig.ConnectionApproval = false;
 
             new GameObject("Session Menu (host / join)").AddComponent<SessionMenu>();

@@ -53,7 +53,7 @@ Hold grab and walk into a present to scoop it up. Let go to drop it. Throw goes 
 
 ## Playing co-op
 
-Everyone has the level open behind a host/join menu. One player hosts, the others join; each gets their own elf (Elf 1 to 4, told apart by hat-tip colour: teal, gold, red, violet). A 5th player is turned away.
+Everyone has the level open behind a host/join menu (Netcode scene management is on, so joining players reuse the level they already have open). One player hosts, the others join; each gets their own elf (Elf 1 to 4, told apart by hat-tip colour: teal, gold, red, violet). A 5th player is turned away.
 
 **Test on one PC (no account needed):**
 1. Open **Window > Multiplayer > Multiplayer Play Mode** and tick **Player 2** (and 3, 4 if you like). Wait for the extra windows to finish loading the first time.
