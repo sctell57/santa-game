@@ -9,6 +9,7 @@ namespace EvilSanta.Level
     /// third person: the nearest one in front of the elf), shows its prompt on the HUD,
     /// and uses it on Interact (E / Y). Hold-to-use interactables fill a progress bar.
     /// While a document is open, Interact puts it down instead.
+    /// Only runs for your own elf. Using something asks the host (see Interactable).
     /// </summary>
     [RequireComponent(typeof(ElfInput))]
     public class ElfInteractor : MonoBehaviour
@@ -29,16 +30,15 @@ namespace EvilSanta.Level
         Interactable focus;
         float holdTime;
 
-        public ElfInventory Inventory { get; private set; }
         public ElfMotor Motor { get; private set; }
+        public ElfNetwork Net { get; private set; }
         public bool UsingGamepad => input != null && input.UsingGamepad;
 
         void Awake()
         {
             input = GetComponent<ElfInput>();
             Motor = GetComponent<ElfMotor>();
-            Inventory = GetComponent<ElfInventory>();
-            if (Inventory == null) Inventory = gameObject.AddComponent<ElfInventory>();
+            Net = GetComponent<ElfNetwork>();
         }
 
         void Update()
@@ -68,7 +68,7 @@ namespace EvilSanta.Level
             if (hold <= 0f)
             {
                 LevelHud.SetPrompt($"{glyph}  {focus.Prompt(this)}");
-                if (pressed && can) focus.Interact(this);
+                if (pressed && can) Use(focus);
                 return;
             }
 
@@ -78,8 +78,7 @@ namespace EvilSanta.Level
                 if (holdTime >= hold)
                 {
                     holdTime = 0f;
-                    Interactable used = focus;
-                    used.Interact(this);
+                    Use(focus);
                     return;
                 }
             }
@@ -87,6 +86,12 @@ namespace EvilSanta.Level
 
             LevelHud.SetPrompt(can ? $"Hold {glyph}  {focus.Prompt(this)}" : $"{glyph}  {focus.Prompt(this)}",
                                holdTime > 0f ? holdTime / hold : -1f);
+        }
+
+        void Use(Interactable it)
+        {
+            if (it.RunsLocally || !it.IsSpawned || Net == null) it.Interact(this);
+            else Net.RequestInteract(it);
         }
 
         Interactable FindFocus()

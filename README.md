@@ -1,7 +1,9 @@
 # santa-game: Evil Santa Co-op (prototype)
 
 Online co-op party game: 2 to 4 elves carry wobbly presents to the sleigh while Evil Santa steals and smashes them.
-Unity 6 LTS, URP, Netcode for GameObjects with Unity Lobby + Relay (Steam invites layered on for PC), gamepad first, sized to run on Switch-class hardware.
+Unity 6 LTS, URP, Netcode for GameObjects 2.x (host-client) with Unity Relay sessions (Steam invites layered on for PC later), gamepad first, sized to run on Xbox Series S.
+
+**Co-op (Dec 2026):** 2 to 4 players online. Every level is designed for co-op, with moments that need a friend (Level 1: boosting each other up to the key). See "Playing co-op" below.
 
 This repo is the 8-week graybox prototype. **Week 1 goal: one elf that feels good to move around alone.**
 
@@ -24,12 +26,12 @@ The repo holds only our own files; Unity generates the rest. You need the latest
    ```
    If git refuses because of an untracked file with the same name (usually `.gitignore`), delete that file and run the checkout again.
 3. Open the project in Unity. In the menu bar, run in order:
-   - **Evil Santa > 1. Install Week 1 Packages** (Input System, Cinemachine 3, Netcode for GameObjects, Multiplayer Play Mode). If Unity asks to enable the new Input System and restart, click **Yes**.
+   - **Evil Santa > 1. Install Packages** (Input System, Cinemachine 3, Netcode for GameObjects 2.x, Multiplayer Play Mode, Multiplayer Services for Relay). If Unity asks to enable the new Input System and restart, click **Yes**.
    - **Evil Santa > 2. Build Level 1 - Elf Jail**. This also applies the style guide render settings.
-4. Open `Assets/_Game/Scenes/Level_01_ElfJail` and press Play.
+4. Open `Assets/_Game/Scenes/Level_01_ElfJail`, press Play and click **Host LAN**.
 5. Commit the Unity-generated folders once: `git add -A && git commit -m "Add Unity project settings"` (adds `ProjectSettings/`, `Packages/`, and every `.meta` file; always commit `.meta` files with their assets).
 
-Menu items 2 and 3 only appear after the packages are installed. That's on purpose: the game scripts only compile once Input System, Cinemachine 3 and URP are present, so a fresh project never opens full of errors.
+Menu items 2 and 3 only appear after the packages are installed. That's on purpose: the game scripts only compile once Input System, Cinemachine 3, Netcode for GameObjects 2.x and URP are present, so a fresh project never opens full of errors.
 
 ## Controls
 
@@ -43,24 +45,51 @@ Menu items 2 and 3 only appear after the packages are installed. That's on purpo
 | Throw while holding | RB or X / Square | Right mouse or F |
 | Interact (search, pick a lock, take, read) | Y / Triangle (hold for search and locks) | E |
 | Flashlight on/off | D-pad up | Q |
+| Brace for a boost (hold) | B / Circle | C or Left Ctrl |
 | Respawn | D-pad down | R |
 | Hide controls | View / Select | Tab |
 
 Hold grab and walk into a present to scoop it up. Let go to drop it. Throw goes where the camera points.
 
+## Playing co-op
+
+Everyone has the level open behind a host/join menu. One player hosts, the others join; each gets their own elf (Elf 1 to 4, told apart by hat-tip colour: teal, gold, red, violet). A 5th player is turned away.
+
+**Test on one PC (no account needed):**
+1. Open **Window > Multiplayer > Multiplayer Play Mode** and tick **Player 2** (and 3, 4 if you like). Wait for the extra windows to finish loading the first time.
+2. Press Play. In the main editor click **Host LAN**. In each Player window click **Join LAN** (address 127.0.0.1).
+3. Esc frees the mouse; click into a window to control that elf.
+
+**Online with friends (Unity Relay, join codes):**
+1. Once per project: **Edit > Project Settings > Services**, sign in and link (or create) a Unity Cloud project. In the Unity Cloud dashboard for that project, open Multiplayer > Relay and turn it on (free tier covers our testing).
+2. Host clicks **Host online game**. A 6-letter join code shows top right.
+3. Friends type it under **Join online game**. For them to play outside the editor, make a build (File > Build Profiles > Build) and send it.
+
+**Leaving:** Esc, then **Leave** in the top-right box. Leaving, or the host quitting, reloads the level to the menu.
+
+**How it's split up (for later levels):**
+- Your own elf runs on your machine (input, movement, grabbing) and sends its position (NetworkTransform in Owner mode), so moving never feels laggy. Other elves are kinematic puppets on your screen.
+- The host owns the level: the guard's brain, doors, searched spots, pickups, the team's shared pockets (`TeamInventory`), and noise. Using something sends a request to the host, which checks it and tells everyone (`LevelNet` toasts, banners and sounds).
+- Loose physics props (toys, presents) are simulated by whoever touched them last: bumping or grabbing one hands it to you, so pushes and throws feel instant.
+- Design rule: any new level needs `PlayerSpawnPoints` (4 spots), a `Level Network` object, networked interactables (`AddNet<T>` in the builder), and at least one moment that needs two elves.
+
+## Co-op boost
+
+Hold **Brace** (C / B) to crouch and cup your hands; you can't move while bracing. A teammate who jumps while standing on you or right next to you jumps about 1.35 m instead of 0.6 m, with a little push forward. A hint line under the crosshair tells you when a boost is available. Tune it in `ElfTuning` (Co-op boost: `boostJumpHeight`, `boostForwardSpeed`, `boostRadius`).
+
 ## Level 1: Elf Jail
 
 Built from Stephen's drawing by **Evil Santa > 2. Build Level 1 - Elf Jail** (`Scripts/Editor/GrayboxBuilder.ElfJail.cs`). One room at night, 10 x 12 m with a 3 m ceiling (1 unit = 1 m). The drawing's top is +Z, its right side is +X.
 
-1. **Cell (top left).** You start locked in with elves in bad shape (plus a neighbour cell you can't reach, one elf just standing at the bars). Hold Interact to search 5 spots: three elves, the cot and the bucket. Two hold lockpick parts. With both, hold Interact on the cell door to pick the lock. A checkpoint sits just outside the door.
+1. **Cell (top left).** All of you start locked in with elves in bad shape (plus a neighbour cell you can't reach, one elf just standing at the bars). Hold Interact to search 5 spots: three elves, the cot and the bucket. Two hold lockpick parts, which go in the team's shared pockets. With both, anyone can hold Interact on the cell door to pick the lock. A checkpoint sits just outside the door (each player has their own checkpoint).
 2. **Toy floor.** About 30 toys (balls, blocks, fallen soldiers, rubber ducks, jack-in-the-boxes). Touching one, or anything landing hard, squeaks or rattles and sends out a noise. Toys are grabbable, so you can throw one as a distraction.
 3. **Record table** (0.78 m, needs the books and the chair to climb). Two flashlights, a candle and your criminal record (redacted, "NAUGHTY", sentenced to exile in the Arctic). Putting the record down makes the little door's bells jingle and the security guard elf walks in.
-4. **Tall sideboard (right wall, under the moonlit window).** 1.05 m tall. Climb the crate, then the pulled-out drawer, then the top. The key is on top.
-5. **Little door (bottom centre).** An elf-sized door cut into the bottom of the big human door, with sleigh bells. The key opens it; crawl out to finish.
+4. **Tall sideboard (right wall, under the moonlit window).** 1.05 m tall, nothing to climb: this is the co-op moment. One elf braces on the scuff marks, another runs in and jumps off their hands. The key is on top.
+5. **Little door (bottom centre).** An elf-sized door cut into the bottom of the big human door, with sleigh bells. The key opens it; the level ends when every elf has crawled out.
 
-The guard walks a fixed patrol, comes to look at noises within about 6 m, and catches you if he sees you in his cone (about 4.5 m, shown by his cold "vision" light) or bumps into you. Caught means back to the checkpoint. If you grab the key before reading the record, the guard comes in then instead, so he always shows up before you leave.
+The guard walks a fixed patrol, comes to look at noises within about 6 m, and catches you if he sees you in his cone (about 4.5 m, shown by his cold "vision" light) or bumps into you. He watches every elf. Caught means back to your checkpoint, and everyone hears about it. If you grab the key before reading the record, the guard comes in then instead, so he always shows up before you leave.
 
-Level scripts live in `Scripts/Level/`: `Interactable` (base), `ElfInteractor`, `ElfInventory`, `Searchable`, `ItemPickup`, `LockedDoor`, `ReadableRecord`, `NoisyToy` + `NoiseSystem`, `GuardElf` + `GuardEntrance`, `Checkpoint`, `LevelExit`, `LightFlicker`, and `ProceduralSfx` (placeholder squeaks, bells and clicks generated in code). `UI/LevelHud` shows prompts, messages, the record and a NOISE flash. All local, single-player placeholders; they move to the host in Week 2.
+Level scripts live in `Scripts/Level/`: `Interactable` (base), `ElfInteractor`, `TeamInventory`, `LevelNet`, `Searchable`, `ItemPickup`, `LockedDoor`, `ReadableRecord`, `NoisyToy` + `NoiseSystem`, `GuardElf` + `GuardEntrance`, `Checkpoint`, `HintZone`, `LevelExit`, `LightFlicker`, and `ProceduralSfx` (placeholder squeaks, bells and clicks generated in code). `UI/LevelHud` shows prompts, messages, the record and a NOISE flash. Networking lives in `Scripts/Network/` (`SessionMenu`, the `OnlineSessions` hook) and `Scripts/Online/` (`RelaySessions`, its own assembly so LAN still works if Multiplayer Services is missing); the elf's networked side is `Player/ElfNetwork`.
 
 ## What's in Week 1
 

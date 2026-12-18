@@ -1,13 +1,13 @@
 using System.Collections;
-using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace EvilSanta.Level
 {
     /// <summary>
-    /// The scripted beat from the level drawing: after you put down your criminal record, the
-    /// door's bells jingle and the security guard elf walks in. Also fires if you grab the key
-    /// first, so the guard always shows up before you can leave.
+    /// The scripted beat from the level drawing: after someone puts down the criminal record, the
+    /// door's bells jingle and the security guard elf walks in. Also fires if the key is taken
+    /// first, so the guard always shows up before you can leave. Runs on the host.
     /// </summary>
     public class GuardEntrance : MonoBehaviour
     {
@@ -48,7 +48,8 @@ namespace EvilSanta.Level
 
         public void Trigger()
         {
-            if (started) return;
+            NetworkManager nm = NetworkManager.Singleton;
+            if (started || nm == null || !nm.IsServer) return;
             started = true;
             StartCoroutine(Run());
         }
@@ -56,12 +57,12 @@ namespace EvilSanta.Level
         IEnumerator Run()
         {
             yield return new WaitForSeconds(delay);
-            if (door != null) ProceduralSfx.Play(ProceduralSfx.Jingle, door.transform.position, 1f);
-            LevelHud.Toast("Bells jingle at the little door. Someone's coming. Hide!", 4f);
+            if (door != null) LevelNet.SfxAll(Sfx.Jingle, door.transform.position, 1f);
+            LevelNet.ToastAll("Bells jingle at the little door. Someone's coming. Hide!", 4f);
             yield return new WaitForSeconds(jingleSeconds);
             if (door != null)
             {
-                ProceduralSfx.Play(ProceduralSfx.Jingle, door.transform.position, 0.8f, 0.9f);
+                LevelNet.SfxAll(Sfx.Jingle, door.transform.position, 0.8f, 0.9f);
                 door.Open();
             }
             if (guard != null) guard.BeginEntrance();

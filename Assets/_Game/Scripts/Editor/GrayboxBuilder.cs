@@ -1,12 +1,19 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using EvilSanta.Gameplay;
 using EvilSanta.Level;
+using EvilSanta.Net;
 using EvilSanta.Player;
 using Unity.Cinemachine;
+using Unity.Netcode;
+using Unity.Netcode.Components;
+using Unity.Netcode.Transports.UTP;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -252,19 +259,32 @@ namespace EvilSanta.EditorTools
                                  Hex("#FFE9C7"), 4f, 7f, 50f, shadows: true);
             beam.enabled = false;
 
+            // Networking: this is the player prefab. Your own elf simulates itself and sends its
+            // position (Owner-mode NetworkTransform); everyone else's elves are kinematic puppets.
+            var netObj = root.AddComponent<NetworkObject>();
+            netObj.DontDestroyWithOwner = false;
+            var nt = root.AddComponent<NetworkTransform>();
+            nt.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
+            nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
+            nt.SyncRotAngleX = nt.SyncRotAngleZ = false;
+            root.AddComponent<NetworkRigidbody>();
+
             var input = root.AddComponent<ElfInput>();
             var motor = root.AddComponent<ElfMotor>();
-            root.AddComponent<ElfGrabber>();
-            root.AddComponent<ElfInventory>();
-            root.AddComponent<ElfInteractor>();
+            var grabber = root.AddComponent<ElfGrabber>();
+            var interactor = root.AddComponent<ElfInteractor>();
             var flashlight = root.AddComponent<ElfFlashlight>();
+            root.AddComponent<ElfNetwork>();
             SetRef(motor, "tuning", tuning);
             SetRef(motor, "input", input);
             SetRef(flashlight, "beam", beam);
+            // Off until ElfNetwork switches them on for your own elf.
+            input.enabled = motor.enabled = grabber.enabled = interactor.enabled = false;
 
             string path = $"{PrefabDir}/Elf.prefab";
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
+            RefreshPrefabNetworkId(prefab);
             return prefab;
         }
 
@@ -308,10 +328,12 @@ namespace EvilSanta.EditorTools
             rb.linearDamping = 0.05f;
             rb.angularDamping = 0.2f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
+            MakeNetworkedProp(root);
             root.AddComponent<Grabbable>();
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{PrefabDir}/{name}.prefab");
             Object.DestroyImmediate(root);
+            RefreshPrefabNetworkId(prefab);
             return prefab;
         }
 
@@ -346,7 +368,11 @@ namespace EvilSanta.EditorTools
         /// <summary>Stephen wants first person (Dec 2026). Set false to go back to the orbiting camera.</summary>
         static readonly bool FirstPersonCamera = true;
 
-        static void SetupCamera(GameObject elf)
+        /// <summary>
+        /// The scene's one camera. It waits at the first spawn (behind the host/join menu) and
+        /// latches onto your own elf when it spawns (ElfNetwork calls ElfMotor.BindCamera).
+        /// </summary>
+        static void SetupCamera(Pose firstSpawn)
         {
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
@@ -360,9 +386,7 @@ namespace EvilSanta.EditorTools
             camGo.AddComponent<CinemachineBrain>();
 
             var pivot = new GameObject("Camera Pivot").AddComponent<ElfCameraRig>();
-            pivot.transform.position = elf.transform.position + Vector3.up * 0.44f;
-            SetRef(pivot, "target", elf.transform);
-            SetRef(pivot, "input", elf.GetComponent<ElfInput>());
+            pivot.transform.SetPositionAndRotation(firstSpawn.position + Vector3.up * 0.44f, firstSpawn.rotation);
             SetBool(pivot, "firstPerson", FirstPersonCamera);
             SetFloat(pivot, "eyeHeight", 0.44f);
             SetFloat(pivot, "pivotHeight", 0.45f);
@@ -400,8 +424,84 @@ namespace EvilSanta.EditorTools
                 follow.AvoidObstacles.DampingIntoCollision = 0.05f;
                 follow.AvoidObstacles.DampingFromCollision = 0.4f;
             }
+        }
 
-            SetRef(elf.GetComponent<ElfMotor>(), "cameraRig", pivot);
+
+        // ---------------------------------------------------------------- networking
+
+        /// <summary>
+        /// A physics prop everyone sees move: whoever owns it simulates it (host at first; bumping or
+        /// grabbing it hands it to that player). Stays when its owner leaves (ownership goes back to the host).
+        /// </summary>
+        static void MakeNetworkedProp(GameObject go)
+        {
+            var no = go.AddComponent<NetworkObject>();
+            no.DontDestroyWithOwner = true;
+            var nt = go.AddComponent<NetworkTransform>();
+            nt.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
+            nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
+            go.AddComponent<NetworkRigidbody>();
+        }
+
+        /// <summary>Add a networked component (Interactable, LevelExit...), with the NetworkObject it needs.</summary>
+        static T AddNet<T>(GameObject go) where T : Component
+        {
+            if (!go.TryGetComponent(out NetworkObject _)) go.AddComponent<NetworkObject>();
+            return go.AddComponent<T>();
+        }
+
+        static T AddNet<T>(Component c) where T : Component => AddNet<T>(c.gameObject);
+
+        static readonly MethodInfo NetworkObjectOnValidate =
+            typeof(NetworkObject).GetMethod("OnValidate", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+        /// <summary>
+        /// Netcode matches objects between players by an id baked from the asset/scene. Objects created
+        /// by script before the asset is saved can miss it, so recompute it after saving.
+        /// </summary>
+        static void RefreshPrefabNetworkId(GameObject prefab)
+        {
+            if (prefab == null || !prefab.TryGetComponent(out NetworkObject no) || NetworkObjectOnValidate == null) return;
+            NetworkObjectOnValidate.Invoke(no, null);
+            EditorUtility.SetDirty(no);
+            PrefabUtility.SavePrefabAsset(prefab);
+        }
+
+        static void RefreshSceneNetworkIds(Scene scene, string path)
+        {
+            if (NetworkObjectOnValidate != null)
+            {
+                foreach (NetworkObject no in Object.FindObjectsByType<NetworkObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    NetworkObjectOnValidate.Invoke(no, null);
+                    EditorUtility.SetDirty(no);
+                }
+            }
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, path);
+        }
+
+        /// <summary>NetworkManager (host-client, Unity Transport, player prefab = Elf) and the host/join menu.</summary>
+        static void SetupNetworking(GameObject elfPrefab)
+        {
+            var list = LoadOrCreate<NetworkPrefabsList>(Root + "/Settings/NetworkPrefabs.asset");
+            if (!list.Contains(elfPrefab)) list.Add(new NetworkPrefab { Prefab = elfPrefab });
+            EditorUtility.SetDirty(list);
+
+            var go = new GameObject("NetworkManager");
+            var nm = go.AddComponent<NetworkManager>();
+            var utp = go.AddComponent<UnityTransport>();
+            nm.NetworkConfig ??= new NetworkConfig();
+            nm.NetworkConfig.NetworkTransport = utp;
+            nm.NetworkConfig.PlayerPrefab = elfPrefab;
+            if (!nm.NetworkConfig.Prefabs.NetworkPrefabsLists.Contains(list))
+                nm.NetworkConfig.Prefabs.NetworkPrefabsLists.Add(list);
+            // Everyone already has the level open behind the menu, so Netcode doesn't load scenes for us.
+            // A proper lobby scene that loads levels comes with level 2.
+            nm.NetworkConfig.EnableSceneManagement = false;
+            nm.NetworkConfig.ConnectionApproval = false;
+
+            new GameObject("Session Menu (host / join)").AddComponent<SessionMenu>();
         }
 
         // ---------------------------------------------------------------- building blocks

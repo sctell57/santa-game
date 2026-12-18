@@ -5,6 +5,7 @@
         "EvilSanta.Runtime",
         "Unity.InputSystem",
         "Unity.Cinemachine",
+        "Unity.Netcode.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"
     ],
@@ -19,7 +20,8 @@
     "defineConstraints": [
         "EVILSANTA_HAS_INPUT",
         "EVILSANTA_HAS_CM3",
-        "EVILSANTA_HAS_URP"
+        "EVILSANTA_HAS_URP",
+        "EVILSANTA_HAS_NETCODE"
     ],
     "versionDefines": [
         {
@@ -36,6 +38,11 @@
             "name": "com.unity.render-pipelines.universal",
             "expression": "17.0.0",
             "define": "EVILSANTA_HAS_URP"
+        },
+        {
+            "name": "com.unity.netcode.gameobjects",
+            "expression": "2.0.0",
+            "define": "EVILSANTA_HAS_NETCODE"
         }
     ],
     "noEngineReferences": false

@@ -1,7 +1,9 @@
 using System.IO;
 using EvilSanta.Gameplay;
 using EvilSanta.Level;
+using EvilSanta.Player;
 using EvilSanta.UI;
+using Unity.Netcode;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -17,9 +19,11 @@ namespace EvilSanta.EditorTools
     ///   2. A floor scattered with toys. Bump one and it squeaks (noise).
     ///   3. A table (needs the chair to climb) with flashlights and your criminal record.
     ///      Putting the record down makes the little door's bells jingle and a guard elf walks in.
-    ///   4. A tall sideboard on the right, under the moonlit window, with the key on top
-    ///      (climb a crate and a pulled-out drawer).
+    ///   4. A tall sideboard on the right, under the moonlit window, with the key on top.
+    ///      Co-op only: one elf braces, another jumps off their hands (the boost).
     ///   5. The key opens the little elf door in the big door, bottom centre: the way out.
+    /// Co-op for 2-4 elves: every player spawns in the cell; level state (doors, pickups, toys,
+    /// guard, team pockets) is synced by Netcode. Design rule: every level has moments that need a friend.
     /// </summary>
     public static partial class GrayboxBuilder
     {
@@ -34,7 +38,7 @@ namespace EvilSanta.EditorTools
         {
             if (File.Exists(JailScenePath) &&
                 !EditorUtility.DisplayDialog("Rebuild Level 1 - Elf Jail?",
-                    "This replaces Level_01_ElfJail and the Elf/Present prefabs. Your Volume profiles are kept, and so is ElfTuning unless it still has the old 1.1 m elf numbers.",
+                    "This replaces Level_01_ElfJail, the Elf/Present prefabs and the NetworkManager in the scene. Your Volume profiles are kept, and so is ElfTuning unless it still has the old 1.1 m elf numbers.",
                     "Rebuild", "Cancel"))
                 return;
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -55,7 +59,7 @@ namespace EvilSanta.EditorTools
 
             var level = new GameObject("Level").transform;
             BuildRoomShell(level, mats);
-            Pose spawn = BuildCells(level, mats);
+            Pose[] spawns = BuildCells(level, mats);
             BuildToyField(level, mats, phys);
             ReadableRecord record = BuildRecordTable(level, mats);
             ItemPickup key = BuildKeySideboard(level, mats);
@@ -66,9 +70,23 @@ namespace EvilSanta.EditorTools
             var entrance = new GameObject("Guard Entrance (record or key triggers the guard)").AddComponent<GuardEntrance>();
             entrance.Configure(record, key, exitDoor, guard);
 
-            var elf = (GameObject)PrefabUtility.InstantiatePrefab(elfPrefab);
-            elf.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
-            SetupCamera(elf);
+            // Players: no elf in the scene; each player's elf is spawned when they join.
+            var spawnRoot = new GameObject("Player Spawns (Elf 1-4, in the cell)");
+            var spawnPoints = new Transform[spawns.Length];
+            for (int i = 0; i < spawns.Length; i++)
+            {
+                spawnPoints[i] = Empty($"Spawn Elf {i + 1}", spawnRoot.transform, spawns[i].position);
+                spawnPoints[i].rotation = spawns[i].rotation;
+            }
+            spawnRoot.AddComponent<PlayerSpawnPoints>().Configure(spawnPoints);
+
+            var levelNet = new GameObject("Level Network (team pockets, broadcasts)");
+            levelNet.AddComponent<NetworkObject>();
+            levelNet.AddComponent<LevelNet>();
+            levelNet.AddComponent<TeamInventory>();
+
+            SetupCamera(spawns[0]);
+            SetupNetworking(elfPrefab);
 
             var volume = new GameObject("Global Volume").AddComponent<Volume>();
             volume.isGlobal = true;
@@ -78,9 +96,11 @@ namespace EvilSanta.EditorTools
             new GameObject("Level HUD").AddComponent<LevelHud>();
 
             EditorSceneManager.SaveScene(scene, JailScenePath);
+            RefreshSceneNetworkIds(scene, JailScenePath);
             AddSceneToBuild(JailScenePath);
             AssetDatabase.SaveAssets();
-            Debug.Log("[Evil Santa] Level 1 - Elf Jail built. Press Play. Search the cell (hold E / Y) for two lockpick parts.");
+            Debug.Log("[Evil Santa] Level 1 - Elf Jail built. Press Play and pick Host LAN (or Host online). " +
+                      "For a second elf, turn on Player 2 in Window > Multiplayer > Multiplayer Play Mode and pick Join LAN there.");
         }
 
         // ---------------------------------------------------------------- room
@@ -137,14 +157,14 @@ namespace EvilSanta.EditorTools
             exit.transform.localPosition = new Vector3(0f, 0.4f, -0.35f);
             exit.size = new Vector3(1.2f, 0.8f, 0.5f);
             exit.isTrigger = true;
-            exit.gameObject.AddComponent<LevelExit>().Configure(
-                "You escaped the first room!\n<size=28>End of the graybox. The rest of the house is waiting.</size>");
+            AddNet<LevelExit>(exit).Configure(
+                "You all escaped the first room!\n<size=28>End of the graybox. The rest of the house is waiting.</size>");
         }
 
         // ---------------------------------------------------------------- 1. cells
 
-        /// <summary>Two barred cells along the top wall. Returns the player spawn inside the left one.</summary>
-        static Pose BuildCells(Transform level, Mats mats)
+        /// <summary>Two barred cells along the top wall. Returns 4 player spawns inside the left one.</summary>
+        static Pose[] BuildCells(Transform level, Mats mats)
         {
             var cells = Empty("Cells", level, Vector3.zero);
             const float doorX = -4f, doorW = 0.6f;
@@ -171,31 +191,28 @@ namespace EvilSanta.EditorTools
             doorCol.transform.SetParent(hinge, false);
             doorCol.center = new Vector3(doorW * 0.5f, BarHeight * 0.5f, 0f);
             doorCol.size = new Vector3(doorW, BarHeight, 0.06f);
-            hinge.gameObject.AddComponent<LockedDoor>().Configure(
+            AddNet<LockedDoor>(hinge).Configure(
                 ItemIds.LockpickPart, 2, consumeItems: true, holdSeconds: 2.5f,
                 actionPrompt: "Pick the lock",
                 lockedPrompt: "Cell door (locked)",
-                lockedMessage: "Locked. You'd need something to pick it with. Two somethings. Search the cell.",
+                lockedMessage: "Locked. You'd need something to pick it with. Two somethings. Search the cell together.",
                 openedMessage: "Click. The cell door creaks open.");
 
             // Searchable stuff in your cell: 2 of the 5 spots have lockpick parts.
             var a = Empty("Cell A Contents", cells, Vector3.zero);
-            SlumpedElf(a, "Slumped Elf", new Vector3(-2.7f, 0f, 5.72f), 180f, ElfPose.Sitting, mats)
-                .AddComponent<Searchable>().Configure("slumped elf", ItemIds.LockpickPart, "Lockpick part",
+            AddNet<Searchable>(SlumpedElf(a, "Slumped Elf", new Vector3(-2.7f, 0f, 5.72f), 180f, ElfPose.Sitting, mats)).Configure("slumped elf", ItemIds.LockpickPart, "Lockpick part",
                     "A bent hairpin in their pocket. They don't wake up.");
-            SlumpedElf(a, "Unconscious Elf", new Vector3(-4.2f, 0f, 4.15f), 20f, ElfPose.Lying, mats)
-                .AddComponent<Searchable>().Configure("unconscious elf", null, null,
+            AddNet<Searchable>(SlumpedElf(a, "Unconscious Elf", new Vector3(-4.2f, 0f, 4.15f), 20f, ElfPose.Lying, mats)).Configure("unconscious elf", null, null,
                     "Empty pockets. Their hat bell is gone. So is one shoe.");
-            SlumpedElf(a, "Face-down Elf", new Vector3(-3.3f, 0f, 5.15f), 70f, ElfPose.FaceDown, mats)
-                .AddComponent<Searchable>().Configure("face-down elf", ItemIds.LockpickPart, "Lockpick part",
+            AddNet<Searchable>(SlumpedElf(a, "Face-down Elf", new Vector3(-3.3f, 0f, 5.15f), 70f, ElfPose.FaceDown, mats)).Configure("face-down elf", ItemIds.LockpickPart, "Lockpick part",
                     "A candy cane, snapped and filed to a point. Somebody was planning this.");
 
             var cot = Block("Cot", a, new Vector3(-4.4f, 0.11f, 5.45f), new Vector3(1.1f, 0.22f, 0.5f), mats.DustCream);
-            cot.AddComponent<Searchable>().Configure("the cot", null, null,
+            AddNet<Searchable>(cot).Configure("the cot", null, null,
                 "Straw, and tally marks scratched into the frame. Too many tally marks.");
             var bucket = Part(PrimitiveType.Cylinder, "Bucket", a, new Vector3(-2.35f, 0.12f, 3.55f), new Vector3(0.22f, 0.12f, 0.22f), mats.Iron,
                               keepCollider: true);
-            bucket.gameObject.AddComponent<Searchable>().Configure("the bucket", null, null, "You don't want to know.", 0.8f);
+            AddNet<Searchable>(bucket).Configure("the bucket", null, null, "You don't want to know.", 0.8f);
 
             // The neighbours: out of reach, set dressing. One of them just stands at the bars, watching.
             var b = Empty("Cell B Contents", cells, Vector3.zero);
@@ -220,7 +237,14 @@ namespace EvilSanta.EditorTools
             cpCol.size = new Vector3(1.2f, 0.8f, 0.5f);
             cp.AddComponent<Checkpoint>().Configure("You're out. Now... quietly.");
 
-            return new Pose(new Vector3(-3.05f, 0.05f, 3.85f), Quaternion.Euler(0f, 180f, 0f));
+            Quaternion facingDoor = Quaternion.Euler(0f, 180f, 0f);
+            return new[]
+            {
+                new Pose(new Vector3(-3.05f, 0.05f, 3.85f), facingDoor),
+                new Pose(new Vector3(-3.6f, 0.05f, 3.75f), facingDoor),
+                new Pose(new Vector3(-2.75f, 0.05f, 4.45f), facingDoor),
+                new Pose(new Vector3(-3.7f, 0.05f, 4.65f), facingDoor),
+            };
         }
 
         /// <summary>A straight run of thin bars with top and bottom rails and one invisible collider.</summary>
@@ -412,6 +436,7 @@ namespace EvilSanta.EditorTools
             rb.linearDamping = 0.3f;
             rb.angularDamping = 0.5f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
+            MakeNetworkedProp(go);
             go.AddComponent<Grabbable>();
             go.AddComponent<NoisyToy>().Configure(sound, pitch);
         }
@@ -461,7 +486,7 @@ namespace EvilSanta.EditorTools
             recCol.center = new Vector3(0f, 0.06f, 0f);
             recCol.size = new Vector3(0.3f, 0.12f, 0.38f);
 
-            var record = rec.gameObject.AddComponent<ReadableRecord>();
+            var record = AddNet<ReadableRecord>(rec);
             record.Configure("your criminal record", "NORTH POLE BUREAU OF CONDUCT\nCASE FILE  No. 1225-\u2588\u2588", RecordText);
             return record;
         }
@@ -487,28 +512,38 @@ namespace EvilSanta.EditorTools
             var col = root.gameObject.AddComponent<SphereCollider>();
             col.isTrigger = true;
             col.radius = 0.14f;
-            root.gameObject.AddComponent<ItemPickup>().Configure(ItemIds.Flashlight, "Flashlight",
+            AddNet<ItemPickup>(root).Configure(ItemIds.Flashlight, "Flashlight",
                 "Took a flashlight. [Q] / [D-pad up] switches it on.");
         }
 
         // ---------------------------------------------------------------- 4. key sideboard
 
         /// <summary>
-        /// Tall sideboard (1.05 m, oversized) against the right wall under the window. Climb route:
-        /// crate (0.3 m) -> pulled-out drawer (0.55 m) -> top (1.05 m). The key glints on top.
+        /// Tall sideboard (1.05 m, oversized) against the right wall under the window. The key glints on top.
+        /// Co-op moment: nothing to climb, so one elf braces (hold C / B) by the scuff marks and another
+        /// jumps off their hands (boostJumpHeight 1.35 m clears the 1.05 m top).
         /// </summary>
         static ItemPickup BuildKeySideboard(Transform level, Mats mats)
         {
             var sb = Empty("Key Sideboard", level, new Vector3(4.45f, 0f, 0f));
             Block("Body", sb, new Vector3(0f, 0.5f, 0f), new Vector3(0.6f, 1f, 2.2f), mats.DarkWood);
             Block("Top", sb, new Vector3(0f, 1.025f, 0f), new Vector3(0.66f, 0.05f, 2.3f), mats.DarkWood);
-            Block("Drawer (pulled out)", sb, new Vector3(-0.5f, 0.475f, -0.5f), new Vector3(0.4f, 0.15f, 0.5f), mats.OldWood);
-            Block("Drawer Front", sb, new Vector3(-0.71f, 0.475f, -0.5f), new Vector3(0.03f, 0.17f, 0.52f), mats.OldWood);
+            Block("Drawer Front (shut)", sb, new Vector3(-0.31f, 0.475f, -0.5f), new Vector3(0.02f, 0.17f, 0.52f), mats.OldWood, collider: false);
             Part(PrimitiveType.Sphere, "Knob", sb, new Vector3(-0.32f, 0.75f, -0.5f), Vector3.one * 0.05f, mats.Iron);
             Part(PrimitiveType.Sphere, "Knob", sb, new Vector3(-0.32f, 0.75f, 0.5f), Vector3.one * 0.05f, mats.Iron);
             Part(PrimitiveType.Sphere, "Knob", sb, new Vector3(-0.32f, 0.3f, 0.5f), Vector3.one * 0.05f, mats.Iron);
 
-            Block("Crate", level, new Vector3(3.4f, 0.15f, -0.5f), new Vector3(0.3f, 0.3f, 0.3f), mats.OldWood);
+            // Scuff marks where elves have boosted each other before, right under the key.
+            Block("Scuff Marks (boost here)", level, new Vector3(3.85f, 0.002f, 0.5f), new Vector3(0.45f, 0.004f, 0.45f), mats.DustCream,
+                  collider: false, castShadows: false);
+            var hint = new GameObject("Boost Hint");
+            hint.transform.SetParent(level, false);
+            hint.transform.localPosition = new Vector3(3.6f, 0.4f, 0f);
+            var hintCol = hint.AddComponent<BoxCollider>();
+            hintCol.isTrigger = true;
+            hintCol.size = new Vector3(1.4f, 0.8f, 2.6f);
+            hint.AddComponent<HintZone>().Configure(
+                "Too tall to climb alone. One elf holds [C] / [B] to brace by the scuff marks; the other runs in and jumps off their hands.", 7f);
 
             var key = Empty("Key", sb, new Vector3(-0.05f, 1.062f, 0.55f), 30f);
             Part(PrimitiveType.Cylinder, "Bow", key, new Vector3(-0.07f, 0f, 0f), new Vector3(0.07f, 0.006f, 0.07f), mats.GoldGlint);
@@ -517,7 +552,7 @@ namespace EvilSanta.EditorTools
             var col = key.gameObject.AddComponent<SphereCollider>();
             col.isTrigger = true;
             col.radius = 0.15f;
-            var pickup = key.gameObject.AddComponent<ItemPickup>();
+            var pickup = AddNet<ItemPickup>(key);
             pickup.Configure(ItemIds.JailKey, "Key", "Took the key. It's warm, like someone was holding it a moment ago.");
             return pickup;
         }
@@ -535,7 +570,7 @@ namespace EvilSanta.EditorTools
                      Vector3.one * 0.05f, mats.Iron);
             Block("Keyhole", hinge, new Vector3(0.42f, 0.38f, 0.005f), new Vector3(0.02f, 0.05f, 0.01f), mats.Ink, collider: false, isStatic: false);
 
-            var door = hinge.gameObject.AddComponent<LockedDoor>();
+            var door = AddNet<LockedDoor>(hinge);
             door.Configure(ItemIds.JailKey, 1, consumeItems: false, holdSeconds: 0.6f,
                 actionPrompt: "Unlock the little door",
                 lockedPrompt: "Little door (locked)",
@@ -627,6 +662,11 @@ namespace EvilSanta.EditorTools
                 P("Patrol E", 0.9f, -1.6f),
             };
 
+            // The host runs his brain; a server-authority NetworkTransform shows him to everyone.
+            root.AddComponent<NetworkObject>();
+            var nt = root.AddComponent<Unity.Netcode.Components.NetworkTransform>();
+            nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
+            nt.SyncRotAngleX = nt.SyncRotAngleZ = false;
             var guard = root.AddComponent<GuardElf>();
             guard.Configure(entry, patrol, new[] { lantern, vision });
             return guard;

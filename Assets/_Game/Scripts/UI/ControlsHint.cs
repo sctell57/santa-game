@@ -20,11 +20,13 @@ namespace EvilSanta.UI
             "Right stick Look        A / Cross  Jump\n" +
             "Hold RT     Grab        RB or X / Square  Throw\n" +
             "Y / Triangle  Interact  D-pad up  Flashlight\n" +
+            "Hold B / Circle  Brace (boost a teammate)\n" +
             "D-pad down  Respawn     View / Select  Hide this";
         const string Keys =
             "WASD  Move        Mouse  Look       Shift  Sprint\n" +
             "Space  Jump       Hold LMB  Grab     RMB or F  Throw\n" +
             "E  Interact       Q  Flashlight     R  Respawn\n" +
+            "Hold C  Brace (a teammate jumps off your hands)\n" +
             "Esc  Free cursor  Tab  Hide this";
 
         void Update()
@@ -32,17 +34,17 @@ namespace EvilSanta.UI
             if ((Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame) ||
                 (Gamepad.current != null && Gamepad.current.selectButton.wasPressedThisFrame))
                 visible = !visible;
-            if (input == null) input = FindAnyObjectByType<ElfInput>();
+            input = ElfInput.Local;
         }
 
         void OnGUI()
         {
-            if (!visible) return;
+            if (!visible || input == null) return;
             style ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 22, padding = new RectOffset(16, 16, 12, 12) };
             float scale = Screen.height / 1080f;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             string text = input != null && input.UsingGamepad ? Pad : Keys;
-            GUI.Box(new Rect(24, 1080 - 24 - 180, 640, 180), text, style);
+            GUI.Box(new Rect(24, 1080 - 24 - 210, 640, 210), text, style);
         }
     }
 }

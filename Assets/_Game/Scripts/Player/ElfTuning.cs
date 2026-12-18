@@ -39,6 +39,14 @@ namespace EvilSanta.Player
         public float lowJumpGravityMultiplier = 2.5f;
         public float maxFallSpeed = 15f;
 
+        [Header("Co-op boost")]
+        [Tooltip("Jump height when you jump off a bracing teammate. The Level 1 sideboard is 1.05 m.")]
+        public float boostJumpHeight = 1.35f;
+        [Tooltip("Forward push (m/s) from a boost, so you sail onto the ledge in front of you.")]
+        public float boostForwardSpeed = 1.1f;
+        [Tooltip("How close (m, centre to centre) you need to be to a bracing teammate to use their hands.")]
+        public float boostRadius = 0.55f;
+
         [Header("Ground check")]
         public float groundProbeDistance = 0.08f;
         [Range(0f, 89f)] public float maxWalkableSlope = 50f;

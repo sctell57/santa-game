@@ -7,8 +7,24 @@ namespace EvilSanta.Level
     /// Placeholder sounds generated in code (squeaks, bells, lock clicks) so the graybox has
     /// audio feedback before we buy an SFX library. Swap for real clips later.
     /// </summary>
+    /// <summary>Sound ids, so the host can tell every player which placeholder sound to play.</summary>
+    public enum Sfx : byte { Squeak, Rattle, Jingle, Click, Rustle, Pickup }
+
     public static class ProceduralSfx
     {
+        public static AudioClip Get(Sfx id) => id switch
+        {
+            Sfx.Squeak => Squeak,
+            Sfx.Rattle => Rattle,
+            Sfx.Jingle => Jingle,
+            Sfx.Click => Click,
+            Sfx.Rustle => Rustle,
+            _ => Pickup,
+        };
+
+        public static void Play(Sfx id, Vector3 position, float volume = 1f, float pitch = 1f) =>
+            Play(Get(id), position, volume, pitch);
+
         const int Rate = 44100;
         static AudioClip squeak, rattle, jingle, click, rustle, pickup;
         static readonly float[] JingleStrikes = { 0f, 0.11f, 0.25f, 0.38f, 0.56f, 0.7f };
