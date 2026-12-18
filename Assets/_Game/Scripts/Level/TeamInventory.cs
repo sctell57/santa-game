@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Unity.Collections;
 using Unity.Netcode;
@@ -96,6 +97,24 @@ namespace EvilSanta.Level
                 return true;
             }
             return false;
+        }
+
+        /// <summary>Host only: a copy of the pockets, for save points.</summary>
+        public static List<TeamItem> Snapshot()
+        {
+            var copy = new List<TeamItem>();
+            if (instance == null || !instance.IsSpawned) return copy;
+            foreach (TeamItem item in instance.items) copy.Add(item);
+            return copy;
+        }
+
+        /// <summary>Host only: put the pockets back to a snapshot (team wipe).</summary>
+        public static void Restore(List<TeamItem> snapshot)
+        {
+            if (instance == null || !instance.IsServer) return;
+            instance.items.Clear();
+            if (snapshot == null) return;
+            foreach (TeamItem item in snapshot) instance.items.Add(item);
         }
 
         /// <summary>"Lockpick part x2 · Key" for the HUD. Empty when the team has nothing.</summary>

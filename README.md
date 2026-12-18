@@ -27,7 +27,7 @@ The repo holds only our own files; Unity generates the rest. You need the latest
    If git refuses because of an untracked file with the same name (usually `.gitignore`), delete that file and run the checkout again.
 3. Open the project in Unity. In the menu bar, run in order:
    - **Evil Santa > 1. Install Packages** (Input System, Cinemachine 3, Netcode for GameObjects 2.x, Multiplayer Play Mode, Multiplayer Services for Relay). If Unity asks to enable the new Input System and restart, click **Yes**.
-   - **Evil Santa > 2. Build Level 1 - Elf Jail**. This also applies the style guide render settings.
+   - **Evil Santa > 2. Build Level 1 - Elf Jail + Great Hall**. This also applies the style guide render settings.
 4. Open `Assets/_Game/Scenes/Level_01_ElfJail`, press Play and click **Host LAN**.
 5. Commit the Unity-generated folders once: `git add -A && git commit -m "Add Unity project settings"` (adds `ProjectSettings/`, `Packages/`, and every `.meta` file; always commit `.meta` files with their assets).
 
@@ -79,17 +79,40 @@ Hold **Brace** (C / B) to crouch and cup your hands; you can't move while bracin
 
 ## Level 1: Elf Jail
 
-Built from Stephen's drawing by **Evil Santa > 2. Build Level 1 - Elf Jail** (`Scripts/Editor/GrayboxBuilder.ElfJail.cs`). One room at night, 10 x 12 m with a 3 m ceiling (1 unit = 1 m). The drawing's top is +Z, its right side is +X.
+Built from Stephen's drawing by **Evil Santa > 2. Build Level 1 - Elf Jail + Great Hall** (`Scripts/Editor/GrayboxBuilder.ElfJail.cs`). The Great Hall is built into the same scene (see below). One room at night, 10 x 12 m with a 3 m ceiling (1 unit = 1 m). The drawing's top is +Z, its right side is +X.
 
 1. **Cell (top left).** All of you start locked in with elves in bad shape (plus a neighbour cell you can't reach, one elf just standing at the bars). Hold Interact to search 5 spots: three elves, the cot and the bucket. Two hold lockpick parts, which go in the team's shared pockets. With both, anyone can hold Interact on the cell door to pick the lock. A checkpoint sits just outside the door (each player has their own checkpoint).
 2. **Toy floor.** About 30 toys (balls, blocks, fallen soldiers, rubber ducks, jack-in-the-boxes). Touching one, or anything landing hard, squeaks or rattles and sends out a noise. Toys are grabbable, so you can throw one as a distraction.
 3. **Record table** (0.78 m, needs the books and the chair to climb). Two flashlights, a candle and your criminal record (redacted, "NAUGHTY", sentenced to exile in the Arctic). Putting the record down makes the little door's bells jingle and the security guard elf walks in.
 4. **Tall sideboard (right wall, under the moonlit window).** 1.05 m tall, nothing to climb: this is the co-op moment. One elf braces on the scuff marks, another runs in and jumps off their hands. The key is on top.
-5. **Little door (bottom centre).** An elf-sized door cut into the bottom of the big human door, with sleigh bells. The key opens it; the level ends when every elf has crawled out.
+5. **Little door (bottom centre).** An elf-sized door cut into the bottom of the big human door, with sleigh bells. The key opens it. Behind it, a crawlspace and a short passage lead to a mouse hole into the Great Hall.
 
-The guard walks a fixed patrol, comes to look at noises within about 6 m, and catches you if he sees you in his cone (about 4.5 m, shown by his cold "vision" light) or bumps into you. He watches every elf. Caught means back to your checkpoint, and everyone hears about it. If you grab the key before reading the record, the guard comes in then instead, so he always shows up before you leave.
+The guard walks a fixed patrol, comes to look at noises within about 6 m, and catches you if he sees you in his cone (about 4.5 m, shown by his cold "vision" light) or bumps into you. He watches every elf. Caught means the holding cell (see Jail rescue below). If you grab the key before reading the record, the guard comes in then instead, so he always shows up before you leave.
 
-Level scripts live in `Scripts/Level/`: `Interactable` (base), `ElfInteractor`, `TeamInventory`, `LevelNet`, `Searchable`, `ItemPickup`, `LockedDoor`, `ReadableRecord`, `NoisyToy` + `NoiseSystem`, `GuardElf` + `GuardEntrance`, `Checkpoint`, `HintZone`, `LevelExit`, `LightFlicker`, and `ProceduralSfx` (placeholder squeaks, bells and clicks generated in code). `UI/LevelHud` shows prompts, messages, the record and a NOISE flash. Networking lives in `Scripts/Network/` (`SessionMenu`, the `OnlineSessions` hook) and `Scripts/Online/` (`RelaySessions`, its own assembly so LAN still works if Multiplayer Services is missing); the elf's networked side is `Player/ElfNetwork`.
+## Jail rescue, save points and team wipes
+
+From the design doc's "Death, rescue and save points". Getting caught never ends the run.
+
+- **Caught:** the screen goes black and you wake up in the **holding cell** (the cell next to the one you start in, with the creepy neighbours). Its door slams shut. Everyone gets "Elf 2 is back in the cells", the list of jailed elves shows top left, and your name tag says (jailed). Team pockets are shared, so nothing is lost. Guards ignore elves who are already locked up.
+- **Rescue:** a free teammate sneaks back through the mouse hole and the little door and holds Interact on the holding cell door to **lift the latch** (1.5 s). Everyone inside is freed and respawns outside that cell from then on.
+- **Alone:** a jailed elf can hold Interact on the door from inside to set pins one at a time, 12 pins x 15 s (about 3 minutes). Pins stay set if you let go.
+- **The jail gets stricter:** each rescue adds a security level. The latch takes 1.25 s longer per level (up to 6 s) and lifting it is louder, so guards come to look. Saving resets it. (Extra guards and tripwires per level come later.)
+- **Save points:** Wick's candles (hold Interact to light one, again to rest/save). One is just outside your starting cell, the main one is in Wick's Hideout. Autosaves: reaching the Great Hall ("Jailbreak") and first looking at the great door ("The Locked Door"). The level start counts as a save too.
+- **Team wipe:** if everyone is in the cells at once, the bulb flickers out and the team wakes up at the last save. Pickups, searches and doors go back to how they were at that save; notes, lit candles and story beats are kept. Guards get 5 seconds' grace.
+
+Tune it on the objects in the scene: `Holding Cell Door` (latch seconds, per-level increase, pins, seconds per pin) and `Level Network` (`JailSystem` noise, `SaveSystem` wipe delay). Scripts: `JailSystem`, `HoldingCellDoor`, `SaveSystem` (+ `ISaveState`, implemented by `ItemPickup`, `Searchable`, `LockedDoor`), `WickCandle`, `AutosaveZone`.
+
+## The Great Hall (Act 1 hub, graybox)
+
+Built by the same menu item (`Scripts/Editor/GrayboxBuilder.GreatHall.cs`). A 24 x 30 m hall with a 9 m ceiling at night, south of the jail.
+
+1. **Mouse hole** at the foot of the north wall: where you come in from the jail. Autosave, "Jailbreak" complete. Wick's note is on the floor right there.
+2. **Wick's Hideout:** the loose panel left of the mouse hole (scratched candle flame) sticks. **Two elves pull at once** (hold Interact within 2.5 s of each other) and it swings open into a room inside the wall: Wick's candle (main save point), his bench and cold forge, and a note explaining the three key parts.
+3. **Great exit door** on the far wall, 6 m tall, between two candle sconces. Its brass lock has no keyhole, only three hollows (flame, buckle, key). Looking at it the first time finishes "The Locked Door" and autosaves. It stays locked; the Wick key (`ItemIds.WickKey`) will open it in the Act 1 finale.
+4. **Six wing doors**, three per side wall: Wrapping Room and Toy Assembly Line (open from the start in the plan), Kitchen and Bakery (ribbon rope), Reindeer Stables (guard badge), Mail Room and List Archive (rope and badge), Santa's Study (Nice List seal, acid-green light flickering under the door). None are built yet; Interact says what opens each one.
+5. **Two guards** patrol from the start: one loops the dead giant tree in the middle, one walks in front of the great door. Cover: crates, toy sacks, the tree's drooping branches, and the long workbenches you can walk under.
+
+Level scripts live in `Scripts/Level/`: `Interactable` (base), `ElfInteractor`, `TeamInventory`, `LevelNet`, `Searchable`, `ItemPickup`, `LockedDoor`, `ReadableRecord`, `NoisyToy` + `NoiseSystem`, `GuardElf` + `GuardEntrance`, `Checkpoint`, `HintZone`, `LevelExit` (unused since the Great Hall), `LightFlicker`, and `ProceduralSfx` (placeholder squeaks, bells and clicks generated in code). `UI/LevelHud` shows prompts, messages, the record and a NOISE flash. Networking lives in `Scripts/Network/` (`SessionMenu`, the `OnlineSessions` hook) and `Scripts/Online/` (`RelaySessions`, its own assembly so LAN still works if Multiplayer Services is missing); the elf's networked side is `Player/ElfNetwork`.
 
 ## What's in Week 1
 

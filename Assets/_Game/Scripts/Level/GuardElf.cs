@@ -29,6 +29,8 @@ namespace EvilSanta.Level
         [SerializeField] float investigateSpeed = 1.7f;
         [SerializeField] float turnSpeed = 220f;
         [SerializeField] float pauseAtPoint = 1f;
+        [SerializeField, Tooltip("Start patrolling as soon as the level starts (no scripted entrance).")]
+        bool patrolFromStart;
 
         [Header("Senses")]
         [SerializeField] float viewDistance = 4.5f;
@@ -65,11 +67,12 @@ namespace EvilSanta.Level
         public event Action EntranceFinished;
 
         /// <summary>Used by the level builder.</summary>
-        public void Configure(Transform[] entryPath, Transform[] patrolPoints, Light[] lights)
+        public void Configure(Transform[] entryPath, Transform[] patrolPoints, Light[] lights, bool patrolFromStart = false)
         {
             this.entryPath = entryPath;
             this.patrolPoints = patrolPoints;
             this.lights = lights;
+            this.patrolFromStart = patrolFromStart;
         }
 
         void Awake()
@@ -84,6 +87,21 @@ namespace EvilSanta.Level
         {
             lightsOn.OnValueChanged += OnLightsChanged;
             ApplyLights(lightsOn.Value);
+            if (IsServer && patrolFromStart) BeginEntrance();
+        }
+
+        /// <summary>
+        /// Host only, after a team wipe: if he's on the floor, drop whatever he was investigating and
+        /// pick his patrol back up, with a few seconds' grace so nobody is caught while waking up.
+        /// </summary>
+        public void ResetAfterWipe()
+        {
+            if (!IsServer || state == State.Offstage) return;
+            graceUntil = Time.time + 5f;
+            if (patrolPoints.Length == 0) return;
+            SetState(State.Patrol);
+            index = NearestPatrolPoint();
+            waitUntil = Time.time + pauseAtPoint;
         }
 
         public override void OnNetworkDespawn() => lightsOn.OnValueChanged -= OnLightsChanged;
@@ -240,7 +258,7 @@ namespace EvilSanta.Level
             Vector3 forward = transform.forward;
             foreach (ElfNetwork elf in elves)
             {
-                if (elf == null || !elf.IsSpawned) continue;
+                if (elf == null || !elf.IsSpawned || elf.IsJailed) continue; // already locked up
                 // Transform, not Rigidbody: other players' elves are moved by their NetworkTransform.
                 Vector3 elfPos = elf.transform.position;
                 Vector3 target = elfPos + Vector3.up * 0.3f;
