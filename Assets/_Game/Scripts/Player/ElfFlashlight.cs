@@ -15,6 +15,7 @@ namespace EvilSanta.Player
 
         ElfInput input;
         ElfInventory inventory;
+        ElfMotor motor;
 
         public bool IsOn => beam != null && beam.enabled;
 
@@ -22,7 +23,15 @@ namespace EvilSanta.Player
         {
             input = GetComponent<ElfInput>();
             inventory = GetComponent<ElfInventory>();
+            motor = GetComponent<ElfMotor>();
             if (beam != null) beam.enabled = false;
+        }
+
+        // In first person the beam points where you look.
+        void LateUpdate()
+        {
+            if (beam == null || !beam.enabled || motor == null || motor.CameraRig == null || !motor.CameraRig.FirstPerson) return;
+            beam.transform.rotation = motor.CameraRig.transform.rotation;
         }
 
         void Update()

@@ -86,7 +86,9 @@ namespace EvilSanta.Player
             ElfTuning t = Tuning;
             Rigidbody rb = Held.Body;
             float reach = t.holdDistance + Held.HoldRadius;
-            Vector3 holdPoint = transform.position + Vector3.up * t.holdHeight + transform.forward * reach;
+            // In first person, carry things a little lower so they don't block your view.
+            float height = motor.CameraRig != null && motor.CameraRig.FirstPerson ? t.holdHeight * 0.65f : t.holdHeight;
+            Vector3 holdPoint = transform.position + Vector3.up * height + transform.forward * reach;
             Vector3 toHold = holdPoint - rb.worldCenterOfMass;
 
             if (toHold.magnitude > t.holdBreakDistance) { Release(); return; }
@@ -105,9 +107,13 @@ namespace EvilSanta.Player
             Grabbable g = Held;
             Rigidbody rb = g.Body;
 
-            Vector3 aim = motor.CameraRig != null ? motor.CameraRig.FlatForward : transform.forward;
+            ElfCameraRig rig = motor.CameraRig;
+            Vector3 aim = rig != null ? rig.FlatForward : transform.forward;
             motor.FaceDirection(aim);
-            Vector3 direction = (aim + Vector3.up * t.throwUpward).normalized;
+            // First person throws where you look (pitch included), with a little lift.
+            Vector3 direction = rig != null && rig.FirstPerson
+                ? (rig.LookForward + Vector3.up * (t.throwUpward * 0.5f)).normalized
+                : (aim + Vector3.up * t.throwUpward).normalized;
             float speed = t.throwSpeed * g.ThrowMultiplier / (1f + t.throwMassFalloff * rb.mass);
 
             ReleaseInternal(t.ignoreThrowerTime);

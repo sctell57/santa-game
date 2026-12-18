@@ -343,13 +343,16 @@ namespace EvilSanta.EditorTools
             return moon;
         }
 
+        /// <summary>Stephen wants first person (Dec 2026). Set false to go back to the orbiting camera.</summary>
+        static readonly bool FirstPersonCamera = true;
+
         static void SetupCamera(GameObject elf)
         {
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = RoomShadow;
-            cam.nearClipPlane = 0.03f;
+            cam.nearClipPlane = 0.02f;
             cam.farClipPlane = 80f;
             camGo.AddComponent<AudioListener>();
             var camData = cam.GetUniversalAdditionalCameraData();
@@ -357,33 +360,46 @@ namespace EvilSanta.EditorTools
             camGo.AddComponent<CinemachineBrain>();
 
             var pivot = new GameObject("Camera Pivot").AddComponent<ElfCameraRig>();
-            pivot.transform.position = elf.transform.position + Vector3.up * 0.45f;
+            pivot.transform.position = elf.transform.position + Vector3.up * 0.44f;
             SetRef(pivot, "target", elf.transform);
             SetRef(pivot, "input", elf.GetComponent<ElfInput>());
+            SetBool(pivot, "firstPerson", FirstPersonCamera);
+            SetFloat(pivot, "eyeHeight", 0.44f);
             SetFloat(pivot, "pivotHeight", 0.45f);
-            SetFloat(pivot, "minPitch", -50f);
-            SetFloat(pivot, "startPitch", 3f);
+            SetFloat(pivot, "minPitch", FirstPersonCamera ? -80f : -50f);
+            SetFloat(pivot, "maxPitch", FirstPersonCamera ? 80f : 70f);
+            SetFloat(pivot, "startPitch", FirstPersonCamera ? 0f : 3f);
 
-            // Style guide: about 2.5 m behind and 1 m up, close to the floor so furniture looms.
             var vcamGo = new GameObject("Elf Camera");
             var vcam = vcamGo.AddComponent<CinemachineCamera>();
             vcam.Follow = pivot.transform;
-            vcam.Lens.FieldOfView = 60f;
-            vcam.Lens.NearClipPlane = 0.03f;
+            vcam.Lens.NearClipPlane = 0.02f;
             vcam.Lens.FarClipPlane = 80f;
 
-            var follow = vcamGo.AddComponent<CinemachineThirdPersonFollow>();
-            follow.ShoulderOffset = new Vector3(0.15f, 0.25f, 0f);
-            follow.VerticalArmLength = 0.3f;
-            follow.CameraSide = 0.6f;
-            follow.CameraDistance = 2.5f;
-            follow.Damping = new Vector3(0.1f, 0.3f, 0.3f);
-            follow.AvoidObstacles.Enabled = true;
-            follow.AvoidObstacles.CollisionFilter = Physics.DefaultRaycastLayers;
-            follow.AvoidObstacles.IgnoreTag = "Player";
-            follow.AvoidObstacles.CameraRadius = 0.1f;
-            follow.AvoidObstacles.DampingIntoCollision = 0.05f;
-            follow.AvoidObstacles.DampingFromCollision = 0.4f;
+            if (FirstPersonCamera)
+            {
+                // Eyes of a 0.55 m elf: 44 cm off the floor, so every table is a roof.
+                vcam.Lens.FieldOfView = 75f;
+                vcamGo.AddComponent<CinemachineHardLockToTarget>();
+                vcamGo.AddComponent<CinemachineRotateWithFollowTarget>();
+            }
+            else
+            {
+                // Style guide: about 2.5 m behind and 1 m up, close to the floor so furniture looms.
+                vcam.Lens.FieldOfView = 60f;
+                var follow = vcamGo.AddComponent<CinemachineThirdPersonFollow>();
+                follow.ShoulderOffset = new Vector3(0.15f, 0.25f, 0f);
+                follow.VerticalArmLength = 0.3f;
+                follow.CameraSide = 0.6f;
+                follow.CameraDistance = 2.5f;
+                follow.Damping = new Vector3(0.1f, 0.3f, 0.3f);
+                follow.AvoidObstacles.Enabled = true;
+                follow.AvoidObstacles.CollisionFilter = Physics.DefaultRaycastLayers;
+                follow.AvoidObstacles.IgnoreTag = "Player";
+                follow.AvoidObstacles.CameraRadius = 0.1f;
+                follow.AvoidObstacles.DampingIntoCollision = 0.05f;
+                follow.AvoidObstacles.DampingFromCollision = 0.4f;
+            }
 
             SetRef(elf.GetComponent<ElfMotor>(), "cameraRig", pivot);
         }
@@ -479,6 +495,15 @@ namespace EvilSanta.EditorTools
             SerializedProperty p = so.FindProperty(field);
             if (p == null) { Debug.LogWarning($"[Evil Santa] {target.GetType().Name}.{field} not found"); return; }
             p.floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void SetBool(Object target, string field, bool value)
+        {
+            var so = new SerializedObject(target);
+            SerializedProperty p = so.FindProperty(field);
+            if (p == null) { Debug.LogWarning($"[Evil Santa] {target.GetType().Name}.{field} not found"); return; }
+            p.boolValue = value;
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 

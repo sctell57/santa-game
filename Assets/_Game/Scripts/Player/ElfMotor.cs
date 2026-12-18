@@ -125,8 +125,9 @@ namespace EvilSanta.Player
             if (vy < -tuning.maxFallSpeed)
                 body.AddForce(Vector3.up * (-tuning.maxFallSpeed - vy), ForceMode.VelocityChange);
 
-            // --- Face the move direction ---
-            if (hasInput) FaceDirection(wish, tuning.turnSpeed * dt);
+            // --- Facing: first person always faces where you look; third person faces the move direction ---
+            if (cameraRig != null && cameraRig.FirstPerson) FaceDirection(cameraRig.FlatForward);
+            else if (hasInput) FaceDirection(wish, tuning.turnSpeed * dt);
         }
 
         /// <summary>Turn toward a flat direction. maxDegrees &lt; 0 snaps instantly.</summary>
