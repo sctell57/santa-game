@@ -30,6 +30,22 @@ namespace EvilSanta.Player
 
         float yaw, pitch;
 
+        // Screen shake (Santa's footsteps). Shared by every rig; only your own camera exists anyway.
+        static float shakeAmount, shakeSeconds = 1f, shakeUntil;
+        static float ShakeNow => Time.time >= shakeUntil ? 0f : shakeAmount * (shakeUntil - Time.time) / shakeSeconds;
+
+        /// <summary>
+        /// Shake the camera. amount 1 = a hard jolt (about 2.5 degrees and 3 cm), fading out over seconds.
+        /// A stronger shake replaces a weaker one; a weaker one never cuts a strong one short.
+        /// </summary>
+        public static void Shake(float amount, float seconds)
+        {
+            if (amount <= 0f || seconds <= 0f || amount < ShakeNow) return;
+            shakeAmount = amount;
+            shakeSeconds = seconds;
+            shakeUntil = Time.time + seconds;
+        }
+
         /// <summary>Camera heading in degrees. Movement is relative to this.</summary>
         public float Yaw => yaw;
         /// <summary>Camera pitch in degrees (negative looks up).</summary>
@@ -76,13 +92,22 @@ namespace EvilSanta.Player
             }
 
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+            Vector3 jolt = Vector3.zero;
+            float s = ShakeNow;
+            if (s > 0f)
+            {
+                float n = Time.time * 28f;
+                float N(float seed) => Mathf.PerlinNoise(seed, n) * 2f - 1f;
+                rotation *= Quaternion.Euler(N(1.3f) * 2.5f * s, N(7.1f) * 1.5f * s, N(4.7f) * 1.2f * s);
+                jolt = new Vector3(0f, N(9.9f) * 0.03f * s, 0f);
+            }
             if (firstPerson)
             {
-                transform.SetPositionAndRotation(Goal(), rotation);
+                transform.SetPositionAndRotation(Goal() + jolt, rotation);
                 return;
             }
             float t = 1f - Mathf.Exp(-followSharpness * Time.deltaTime);
-            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, Goal(), t), rotation);
+            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, Goal(), t) + jolt, rotation);
         }
     }
 }

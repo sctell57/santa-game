@@ -123,9 +123,15 @@ namespace EvilSanta.EditorTools
             T("Great Hall: mouse hole", 0f, -11.3f, 180f);
             T("Great Hall: Wick's Hideout panel", -6f, -10.9f, 0f);
             T("Wick's Hideout (inside)", -6.2f, -8.4f, 0f);
-            T("Great Hall: great door", 0f, -38.3f, 180f);
-            T("Great Hall: west wing doors", -10.8f, -24f, 270f);
-            T("Great Hall: east wing doors", 10.8f, -24f, 90f);
+            T("Hall door: Wrapping Room", -8.5f, -12.1f, 180f);
+            T("Hall door: Reindeer Stables", 5.1f, -11.5f, 90f);
+            T("Hall: corner before the Study (walk south: his footsteps)", 4.5f, -17.5f, 180f);
+            T("Hall door: Santa's Study", -2.5f, -20f, 0f);
+            T("Hall door: Kitchen and Bakery", -7.1f, -26f, 270f);
+            T("Hall door: Toy Assembly Line", 3.1f, -26f, 90f);
+            T("Hall: snowy window", -11.8f, -36f, 270f);
+            T("Hall door: Mail Room", -10f, -41.1f, 180f);
+            T("Great Hall: great door", 0f, -47.5f, 180f);
             return root;
         }
 
