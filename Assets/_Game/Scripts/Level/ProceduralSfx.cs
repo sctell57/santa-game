@@ -3,13 +3,13 @@ using UnityEngine;
 
 namespace EvilSanta.Level
 {
+    /// <summary>Sound ids, so the host can tell every player which placeholder sound to play.</summary>
+    public enum Sfx : byte { Squeak, Rattle, Jingle, Click, Rustle, Pickup, Thud }
+
     /// <summary>
     /// Placeholder sounds generated in code (squeaks, bells, lock clicks) so the graybox has
     /// audio feedback before we buy an SFX library. Swap for real clips later.
     /// </summary>
-    /// <summary>Sound ids, so the host can tell every player which placeholder sound to play.</summary>
-    public enum Sfx : byte { Squeak, Rattle, Jingle, Click, Rustle, Pickup }
-
     public static class ProceduralSfx
     {
         public static AudioClip Get(Sfx id) => id switch
@@ -19,6 +19,7 @@ namespace EvilSanta.Level
             Sfx.Jingle => Jingle,
             Sfx.Click => Click,
             Sfx.Rustle => Rustle,
+            Sfx.Thud => Thud,
             _ => Pickup,
         };
 
@@ -26,7 +27,7 @@ namespace EvilSanta.Level
             Play(Get(id), position, volume, pitch);
 
         const int Rate = 44100;
-        static AudioClip squeak, rattle, jingle, click, rustle, pickup;
+        static AudioClip squeak, rattle, jingle, click, rustle, pickup, thud;
         static readonly float[] JingleStrikes = { 0f, 0.11f, 0.25f, 0.38f, 0.56f, 0.7f };
 
         public static AudioClip Squeak => Get(ref squeak, "Squeak", 0.22f, () => t =>
@@ -62,8 +63,22 @@ namespace EvilSanta.Level
         public static AudioClip Pickup => Get(ref pickup, "Pickup", 0.25f, () => t =>
             0.25f * Mathf.Sin(2f * Mathf.PI * (t < 0.1f ? 880f : 1320f) * t) * Mathf.Exp(-t * 12f));
 
-        /// <summary>Play a one-shot 3D sound at a position.</summary>
-        public static void Play(AudioClip clip, Vector3 position, float volume = 1f, float pitch = 1f)
+        /// <summary>A huge, slow footstep a long way off: a low boom with a wooden creak on top.</summary>
+        public static AudioClip Thud => Get(ref thud, "Thud", 1.6f, () =>
+        {
+            Func<float, float> creak = Noise(1.6f, 23, t => t > 0.05f && t < 0.6f ? 0.05f * Mathf.Exp(-(t - 0.05f) * 5f) : 0f);
+            return t =>
+            {
+                float drop = 34f + 26f * Mathf.Exp(-t * 9f);
+                float boom = Mathf.Sin(2f * Mathf.PI * drop * t) * Mathf.Exp(-t * 3.2f);
+                float attack = Mathf.Clamp01(t / 0.012f);
+                return 0.9f * boom * attack + creak(t);
+            };
+        });
+
+        /// <summary>Play a one-shot sound at a position. spatialBlend 0 = heard the same everywhere.</summary>
+        public static void Play(AudioClip clip, Vector3 position, float volume = 1f, float pitch = 1f,
+                                float spatialBlend = 1f, float maxDistance = 18f)
         {
             if (clip == null) return;
             var go = new GameObject("SFX " + clip.name);
@@ -72,10 +87,10 @@ namespace EvilSanta.Level
             src.clip = clip;
             src.volume = volume;
             src.pitch = pitch;
-            src.spatialBlend = 1f;
+            src.spatialBlend = spatialBlend;
             src.rolloffMode = AudioRolloffMode.Linear;
             src.minDistance = 1f;
-            src.maxDistance = 18f;
+            src.maxDistance = maxDistance;
             src.Play();
             UnityEngine.Object.Destroy(go, clip.length / Mathf.Max(0.1f, pitch) + 0.1f);
         }
