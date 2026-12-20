@@ -30,7 +30,7 @@ namespace EvilSanta.Level
         float startAt = -1f;
         DummyBracer dummy;
         Vector2 scroll;
-        GUIStyle titleStyle;
+        GUIStyle titleStyle, buttonStyle, toggleStyle, labelStyle;
 
         static bool Enabled => Application.isEditor || Debug.isDebugBuild;
 
@@ -155,42 +155,47 @@ namespace EvilSanta.Level
             if (!Enabled) return;
             if (!open)
             {
-                GUI.Label(new Rect(Screen.width - 260, Screen.height - 26, 250, 24), "F1 dev menu  ·  F2 practice dummy");
+                var tip = new GUIContent("F1 dev menu  ·  F2 practice dummy");
+                Vector2 size = GUI.skin.label.CalcSize(tip);
+                GUI.Label(new Rect(Screen.width - size.x - 10f, Screen.height - size.y - 4f, size.x, size.y), tip);
                 return;
             }
 
             float s = Screen.height / 1080f;
             GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
             titleStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold };
-            var panel = new Rect(20, 130, 420, 820);
+            buttonStyle ??= new GUIStyle(GUI.skin.button) { wordWrap = true };
+            toggleStyle ??= new GUIStyle(GUI.skin.toggle) { wordWrap = true };
+            labelStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
+            var panel = new Rect(20, 130, 520, 820);
             GUI.Box(panel, "");
             GUILayout.BeginArea(new Rect(panel.x + 12, panel.y + 10, panel.width - 24, panel.height - 20));
             GUILayout.Label("Dev menu  (F1 closes)", titleStyle);
             bool online = IsSpawned && ElfNetwork.Local != null;
-            if (!online) GUILayout.Label("Host or join first.");
+            if (!online) GUILayout.Label("Host or join first.", labelStyle);
 
             GUI.enabled = online;
             scroll = GUILayout.BeginScrollView(scroll);
-            GUILayout.Label("Teleport (just you):");
+            GUILayout.Label("Teleport (just you):", labelStyle);
             if (teleports != null)
                 for (int i = 0; i < teleports.childCount; i++)
-                    if (GUILayout.Button(teleports.GetChild(i).name, GUILayout.Height(30))) TeleportTo(teleports.GetChild(i));
+                    if (GUILayout.Button(teleports.GetChild(i).name, buttonStyle, GUILayout.MinHeight(30))) TeleportTo(teleports.GetChild(i));
 
             GUILayout.Space(8);
-            GUILayout.Label("Level (for everyone, runs on the host):");
-            if (GUILayout.Button("Skip the jail (open doors, give key + flashlights)", GUILayout.Height(30))) SkipJailRpc();
-            if (GUILayout.Button("Get me caught (test the holding cell)", GUILayout.Height(30))) CatchMeRpc();
-            if (GUILayout.Button("Free everyone in the cells", GUILayout.Height(30))) FreeCellsRpc();
-            if (GUILayout.Button(dummy != null ? "Remove practice dummy (F2)" : "Practice dummy at my feet (F2)", GUILayout.Height(30))) ToggleDummy();
+            GUILayout.Label("Level (for everyone, runs on the host):", labelStyle);
+            if (GUILayout.Button("Skip the jail (open doors, give key + flashlights)", buttonStyle, GUILayout.MinHeight(30))) SkipJailRpc();
+            if (GUILayout.Button("Get me caught (test the holding cell)", buttonStyle, GUILayout.MinHeight(30))) CatchMeRpc();
+            if (GUILayout.Button("Free everyone in the cells", buttonStyle, GUILayout.MinHeight(30))) FreeCellsRpc();
+            if (GUILayout.Button(dummy != null ? "Remove practice dummy (F2)" : "Practice dummy at my feet (F2)", buttonStyle, GUILayout.MinHeight(30))) ToggleDummy();
 
             GUI.enabled = true;
             GUILayout.Space(8);
-            GUILayout.Label("Every Play starts at (remembered):");
+            GUILayout.Label("Every Play starts at (remembered):", labelStyle);
             int choice = StartChoice;
-            if (GUILayout.Toggle(choice == 0, "  The cell (normal)")) choice = 0;
+            if (GUILayout.Toggle(choice == 0, "  The cell (normal)", toggleStyle)) choice = 0;
             if (teleports != null)
                 for (int i = 0; i < teleports.childCount; i++)
-                    if (GUILayout.Toggle(choice == i + 1, $"  {teleports.GetChild(i).name}  (skips the jail)")) choice = i + 1;
+                    if (GUILayout.Toggle(choice == i + 1, $"  {teleports.GetChild(i).name}  (skips the jail)", toggleStyle)) choice = i + 1;
             if (choice != StartChoice) StartChoice = choice;
             GUILayout.EndScrollView();
             GUILayout.EndArea();

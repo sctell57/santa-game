@@ -61,7 +61,9 @@ namespace EvilSanta.Player
             style ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             style.fontSize = Mathf.RoundToInt(Screen.height / 1080f * 18f);
             style.normal.textColor = new Color(0.95f, 0.9f, 0.81f, 0.9f);
-            GUI.Label(new Rect(sp.x - 120f, Screen.height - sp.y - 14f, 240f, 28f), "practice dummy (bracing)", style);
+            var text = new GUIContent("practice dummy (bracing)");
+            Vector2 size = style.CalcSize(text);
+            GUI.Label(new Rect(sp.x - size.x * 0.5f, Screen.height - sp.y - size.y * 0.5f, size.x, size.y), text, style);
         }
     }
 }

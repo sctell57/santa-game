@@ -310,7 +310,8 @@ namespace EvilSanta.Player
             c.a = Mathf.Clamp01(1.2f - sp.z / 10f);
             tagStyle.normal.textColor = c;
             string label = IsJailed ? $"{DisplayName}  (jailed)" : IsBracing ? $"{DisplayName}  (boost!)" : DisplayName;
-            GUI.Label(new Rect(sp.x - 120f, Screen.height - sp.y - 14f, 240f, 28f), label, tagStyle);
+            Vector2 size = tagStyle.CalcSize(new GUIContent(label));
+            GUI.Label(new Rect(sp.x - size.x * 0.5f, Screen.height - sp.y - size.y * 0.5f, size.x, size.y), label, tagStyle);
         }
     }
 }
