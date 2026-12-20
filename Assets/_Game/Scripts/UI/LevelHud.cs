@@ -206,8 +206,12 @@ namespace EvilSanta.UI
                 DrawRect(new Rect(0, 0, w, h), new Color(0f, 0f, 0f, 0.65f));
                 var page = new Rect(w * 0.5f - 380, 70, 760, 940);
                 DrawRect(page, new Color(0.95f, 0.9f, 0.81f, 1f)); // Paper #F2E6CF
-                GUI.Label(new Rect(page.x + 50, page.y + 40, page.width - 100, 60), docTitle, docTitleStyle);
-                GUI.Label(new Rect(page.x + 50, page.y + 120, page.width - 100, page.height - 220), docBody, docBodyStyle);
+                // Long titles wrap onto a second line, so measure the title and push the body down to fit it.
+                float textWidth = page.width - 100;
+                float titleHeight = Mathf.Max(60f, docTitleStyle.CalcHeight(new GUIContent(docTitle), textWidth));
+                GUI.Label(new Rect(page.x + 50, page.y + 40, textWidth, titleHeight), docTitle, docTitleStyle);
+                float bodyTop = page.y + 40 + titleHeight + 20;
+                GUI.Label(new Rect(page.x + 50, bodyTop, textWidth, page.yMax - 100 - bodyTop), docBody, docBodyStyle);
                 GUI.Label(new Rect(page.x + 50, page.yMax - 80, page.width - 100, 50), docFooter, docBodyStyle);
             }
         }
