@@ -14,8 +14,8 @@ namespace EvilSanta.Level
     public class SantaWalkTrigger : NetworkBehaviour
     {
         [SerializeField] Transform from, to;
-        [SerializeField] int steps = 9;
-        [SerializeField] float interval = 1.3f;
+        [SerializeField] int steps = 4;
+        [SerializeField] float interval = 0.75f;
         [SerializeField, Tooltip("Seconds between the light going out and the first step.")]
         float delay = 1.6f;
         [SerializeField, Tooltip("Optional light that goes dark while he walks (e.g. the light under his door).")]

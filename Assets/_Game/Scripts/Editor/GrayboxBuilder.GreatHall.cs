@@ -715,7 +715,7 @@ namespace EvilSanta.EditorTools
             zone.transform.localPosition = new Vector3(4.5f, 0.4f, -20.3f);
             zone.size = new Vector3(3.2f, 0.8f, 2.4f);
             zone.isTrigger = true;
-            AddNet<SantaWalkTrigger>(zone).Configure(from, to, 9, 1.3f, acidLight, acidGlow, mats.DustCream);
+            AddNet<SantaWalkTrigger>(zone).Configure(from, to, 4, 0.75f, acidLight, acidGlow, mats.DustCream);
         }
     }
 }
