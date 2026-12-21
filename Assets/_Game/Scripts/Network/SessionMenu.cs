@@ -194,7 +194,9 @@ namespace EvilSanta.Net
 
         void DrawInGameBox(float w)
         {
-            var r = new Rect(w - 380, 20, 360, 150);
+            string code0 = string.IsNullOrEmpty(hostedCode) ? "LAN game" : $"Join code:  {hostedCode}";
+            float bw = Mathf.Max(360f, label.CalcSize(new GUIContent(code0)).x + 32f);
+            var r = new Rect(w - bw - 20, 20, bw, 150);
             GUI.Box(r, GUIContent.none);
             string mode = nm.IsHost ? "Hosting" : "Connected";
             int players = nm.IsServer ? nm.ConnectedClientsIds.Count : FindObjectsByType<ElfNetwork>(FindObjectsSortMode.None).Length;
@@ -211,7 +213,8 @@ namespace EvilSanta.Net
         void DrawMenu(float w)
         {
             const float pw = 760f;
-            var r = new Rect(w * 0.5f - pw * 0.5f, 140, pw, 800);
+            float statusH = string.IsNullOrEmpty(status) ? 0f : small.CalcHeight(new GUIContent(status), pw - 80f);
+            var r = new Rect(w * 0.5f - pw * 0.5f, 140, pw, Mathf.Max(800f, 560f + statusH));
             GUI.Box(r, GUIContent.none);
             float x = r.x + 40, y = r.y + 30, cw = pw - 80;
 
@@ -238,7 +241,9 @@ namespace EvilSanta.Net
             y += 90;
             GUI.enabled = true;
 
-            GUI.Label(new Rect(x, y, cw, 150), status, small);
+            // Status/error text can be long: let it take the room it needs and grow the box to match.
+            float sh = string.IsNullOrEmpty(status) ? 0f : small.CalcHeight(new GUIContent(status), cw);
+            GUI.Label(new Rect(x, y, cw, sh), status, small);
         }
 
         void EnsureStyles()

@@ -44,7 +44,9 @@ namespace EvilSanta.UI
             float scale = Screen.height / 1080f;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             string text = input != null && input.UsingGamepad ? Pad : Keys;
-            GUI.Box(new Rect(24, 1080 - 24 - 210, 640, 210), text, style);
+            // Size the box to the text so no line or row gets cut off.
+            Vector2 size = style.CalcSize(new GUIContent(text));
+            GUI.Box(new Rect(24, 1080 - 24 - size.y, size.x, size.y), text, style);
         }
     }
 }
