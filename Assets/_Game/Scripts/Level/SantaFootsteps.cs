@@ -50,7 +50,7 @@ namespace EvilSanta.Level
                 AudioClip thud = ProceduralSfx.Thud;
                 // Mostly heard everywhere at once (spatial 0.35), so it feels like the building, not a speaker.
                 ProceduralSfx.Play(thud, pos, Mathf.Lerp(0.45f, 1f, strength), UnityEngine.Random.Range(0.92f, 1.02f), 0.35f, far);
-                ElfCameraRig.Shake(strength, 0.7f);
+                ElfCameraRig.Shake(strength, 0.45f);
                 Dust(cam, strength);
                 Step?.Invoke(pos, strength);
                 yield return new WaitForSeconds(interval);

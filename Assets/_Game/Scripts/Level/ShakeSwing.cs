@@ -12,7 +12,7 @@ namespace EvilSanta.Level
         float maxAngle = 8f;
         [SerializeField, Tooltip("Higher = swings back faster.")]
         float stiffness = 14f;
-        [SerializeField] float damping = 1.2f;
+        [SerializeField, Tooltip("Higher = settles sooner.")] float damping = 3f;
         [SerializeField, Tooltip("Rattle on strong steps (doors).")]
         bool rattle;
 
